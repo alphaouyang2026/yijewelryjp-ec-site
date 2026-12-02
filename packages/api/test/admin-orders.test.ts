@@ -42,6 +42,7 @@ describe('the admin’s order list', () => {
           recipient: '山田 花子',
           quantity: 1,
           totalYen: 10_800,
+          refundFailed: false,
         },
         {
           orderNumber: earlier,
@@ -50,6 +51,7 @@ describe('the admin’s order list', () => {
           recipient: '山田 花子',
           quantity: 1,
           totalYen: 10_800,
+          refundFailed: false,
         },
       ],
     });
@@ -120,6 +122,11 @@ describe('an order in the admin', () => {
       phone: '+819012345678',
       shipment: null,
       shippingNoticeSent: false,
+      cancelling: false,
+      cancellationNoticeSent: false,
+      unreturnedLines: [],
+      refundedYen: 0,
+      refundFailures: [],
       version: expect.any(Number),
     });
   });

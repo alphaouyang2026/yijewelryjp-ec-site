@@ -15,9 +15,10 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 /**
  * The emails about an order: once it is paid, the customer's order
  * confirmation and the owner's new order notice; once it is shipped, the
- * customer's shipping notice. Each is sent once.
+ * customer's shipping notice; once the owner cancelled it, the customer's
+ * cancellation notice. Each is sent once.
  */
-export type OrderEmail = 'order_confirmation' | 'new_order_notice' | 'shipping_notice';
+export type OrderEmail = 'order_confirmation' | 'new_order_notice' | 'shipping_notice' | 'cancellation_notice';
 
 /** A line of an order: a variant and how many, as the catalog had it when checkout started (the snapshot). */
 export type OrderLine = {
@@ -57,6 +58,56 @@ export type Shipment = {
   readonly shippedAt: Date;
 };
 
+/** How many of a variant (named by its product's slug and its SKU): what cancelling returns to stock, or could not. */
+export type StockLine = { readonly productSlug: string; readonly sku: string; readonly quantity: number };
+
+/**
+ * The owner's cancellation of a paid order (the cancellation mark): while the
+ * order is still paid, its cancellation is in progress (its refund not yet
+ * confirmed), and it cannot ship. Once cancelled, the lines whose product or
+ * variant no longer existed, so their quantities could not go back to stock.
+ */
+export type CancellationOperation = {
+  readonly startedAt: Date;
+  /** None until the order is cancelled. */
+  readonly unreturnedLines: readonly StockLine[];
+};
+
+/**
+ * Why the payment service could not refund a refund it had started (Stripe's
+ * failure reasons); any other it reports is 'unknown'.
+ */
+export const REFUND_FAILURE_REASONS = [
+  'lost_or_stolen_card',
+  'expired_or_canceled_card',
+  'charge_for_pending_refund_disputed',
+  'insufficient_funds',
+  'declined',
+  'merchant_request',
+  'unknown',
+] as const;
+export type RefundFailureReason = (typeof REFUND_FAILURE_REASONS)[number];
+
+/** A refund of the order's payment that failed, as the payment service reports it: the money went back to the store's balance. */
+export type FailedRefund = { readonly refundId: string; readonly amount: Money; readonly reason: RefundFailureReason };
+
+/**
+ * A failed refund the order records: the owner is told (`ownerNotified`) and
+ * refunds the customer another way, then marks it resolved.
+ */
+export type RefundFailure = FailedRefund & {
+  readonly recordedAt: Date;
+  readonly ownerNotified: boolean;
+  readonly resolvedAt?: Date;
+};
+
+/**
+ * The refunds of an order's payment as the payment service has them now:
+ * how much is refunded, every refund but those that failed or were cancelled
+ * (some may still be pending), and each refund that failed.
+ */
+export type RefundState = { readonly refunded: Money; readonly failed: readonly FailedRefund[] };
+
 /** The customer of a paid order: the contact details and address they gave on the payment page. */
 export type Customer = {
   readonly email: string;
@@ -92,6 +143,12 @@ export type Order = {
   readonly paidAt?: Date;
   /** How the owner shipped it; undefined until the order is shipped. */
   readonly shipment?: Shipment;
+  /** The owner's cancellation: in progress while the order is paid, done once it is cancelled; undefined if never started. */
+  readonly cancellation?: CancellationOperation;
+  /** How much of the payment has been refunded so far, as the payment service reports it; nothing until a refund. */
+  readonly refunded: Money;
+  /** Each refund of the payment that failed, once each (by its id); none until one does. */
+  readonly refundFailures: readonly RefundFailure[];
   /** The emails about the order sent so far, so that none is sent twice. */
   readonly sentEmails: readonly OrderEmail[];
   /** 1 when created, one more with each change; each change is saved only onto the version it was made from. */
@@ -135,6 +192,8 @@ export function placeOrder(order: {
     total: yen(subtotal.yen + shipping.yen),
     placedAt: order.placedAt,
     checkoutToken: order.checkoutToken,
+    refunded: yen(0),
+    refundFailures: [],
     sentEmails: [],
     version: 1,
   };
@@ -152,9 +211,108 @@ export function payOrder(order: Order, payment: { customer: Customer; paidAt: Da
     : undefined;
 }
 
-/** The order once the owner shipped it as `shipment`; undefined unless it is paid. */
+/**
+ * The order once the owner shipped it as `shipment`; undefined unless it is
+ * paid, and not being cancelled.
+ */
 export function shipOrder(order: Order, shipment: Shipment): Order | undefined {
-  return order.status === 'paid' ? { ...order, status: 'shipped', shipment } : undefined;
+  return order.status === 'paid' && !order.cancellation ? { ...order, status: 'shipped', shipment } : undefined;
+}
+
+/** Whether the owner's cancellation of the order is in progress: the order is paid, with the cancellation mark. */
+export function isCancelling(order: Order): boolean {
+  return order.status === 'paid' && order.cancellation !== undefined;
+}
+
+/**
+ * The paid order with the cancellation mark, from `now`: it can no longer
+ * ship while its refund is confirmed. Undefined unless it is paid and has no
+ * mark yet.
+ */
+export function startCancellation(order: Order, now: Date): Order | undefined {
+  return order.status === 'paid' && !order.cancellation
+    ? { ...order, cancellation: { startedAt: now, unreturnedLines: [] } }
+    : undefined;
+}
+
+/**
+ * The order without its cancellation mark, once its refund failed: paid as
+ * before, and it can ship again. Undefined unless its cancellation is in progress.
+ */
+export function dropCancellation(order: Order): Order | undefined {
+  return isCancelling(order) ? { ...order, cancellation: undefined } : undefined;
+}
+
+/**
+ * The order cancelled, its payment refunded in full: the refunded amount is
+ * its total (or more, as already recorded), and `unreturnedLines` are those
+ * whose quantities could not go back to stock. Undefined unless its
+ * cancellation is in progress.
+ */
+export function cancelOrder(order: Order, unreturnedLines: readonly StockLine[]): Order | undefined {
+  if (!isCancelling(order) || !order.cancellation) return undefined;
+  return {
+    ...order,
+    status: 'cancelled',
+    cancellation: { ...order.cancellation, unreturnedLines },
+    refunded: order.refunded.yen >= order.total.yen ? order.refunded : order.total,
+  };
+}
+
+/**
+ * The order once the payment service reported `refunded` of its payment
+ * refunded in all, so far; undefined if the order has that much recorded
+ * already, or more (the report delivered again, or late: refunds only add
+ * up). A refund changes neither the order's status nor its stock. Once a
+ * refund of the order failed, refunds no longer only add up: such an order
+ * records the refunds as the service has them now instead (`recordRefundState`).
+ */
+export function recordRefund(order: Order, refunded: Money): Order | undefined {
+  return refunded.yen > order.refunded.yen ? { ...order, refunded } : undefined;
+}
+
+/**
+ * The order with its refunds as the payment service has them now (`state`,
+ * read at `now`): the refunded amount as it is, less than before if a refund
+ * failed, and each failed refund not yet recorded. Undefined if nothing
+ * changes. Neither the order's status nor its stock change.
+ */
+export function recordRefundState(order: Order, state: RefundState, now: Date): Order | undefined {
+  const known = new Set(order.refundFailures.map((failure) => failure.refundId));
+  const added = state.failed
+    .filter((failed) => !known.has(failed.refundId))
+    .map((failed) => ({ ...failed, recordedAt: now, ownerNotified: false }));
+  if (added.length === 0 && state.refunded.yen === order.refunded.yen) return undefined;
+  return { ...order, refunded: state.refunded, refundFailures: [...order.refundFailures, ...added] };
+}
+
+/** The failed refunds of the order the owner has not resolved yet. */
+export function unresolvedRefundFailures(order: Order): readonly RefundFailure[] {
+  return order.refundFailures.filter((failure) => failure.resolvedAt === undefined);
+}
+
+/** The order once the owner was told of the failed refund `refundId`; undefined if they were already. */
+export function notifyRefundFailure(order: Order, refundId: string): Order | undefined {
+  const failure = order.refundFailures.find((candidate) => candidate.refundId === refundId);
+  if (!failure || failure.ownerNotified) return undefined;
+  return {
+    ...order,
+    refundFailures: order.refundFailures.map((candidate) =>
+      candidate === failure ? { ...candidate, ownerNotified: true } : candidate,
+    ),
+  };
+}
+
+/**
+ * The order once the owner refunded the customer of every failed refund
+ * another way, at `now`; undefined if none was left to resolve.
+ */
+export function resolveRefundFailures(order: Order, now: Date): Order | undefined {
+  if (unresolvedRefundFailures(order).length === 0) return undefined;
+  return {
+    ...order,
+    refundFailures: order.refundFailures.map((failure) => (failure.resolvedAt ? failure : { ...failure, resolvedAt: now })),
+  };
 }
 
 /** Crockford's base32: digits and letters, without I, L, O and U, which read like 1, 1, 0 and V. */

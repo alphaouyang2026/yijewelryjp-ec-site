@@ -5,7 +5,16 @@ import { addWrite } from '../../platform/dynamodb-unit-of-work';
 import type { Locale } from '../../shared-kernel/locale';
 import type { LocalizedText } from '../../shared-kernel/localized-text';
 import { yen } from '../../shared-kernel/money';
-import type { Carrier, Customer, Order, OrderEmail, OrderRepository, OrderStatus } from '../domain/order';
+import type {
+  Carrier,
+  Customer,
+  Order,
+  OrderEmail,
+  OrderRepository,
+  OrderStatus,
+  RefundFailureReason,
+  StockLine,
+} from '../domain/order';
 
 /**
  * An order's item: every order in partition ORDER, keyed by its number, which
@@ -28,6 +37,12 @@ export type OrderItem = {
   paidAt?: string; // ISO 8601
   /** Once shipped: how. */
   shipment?: { carrier: Carrier; carrierName?: string; trackingNumber: string; shippedAt: string };
+  /** Once the owner starts cancelling it: when, and once cancelled, the lines not returned to stock. */
+  cancellation?: { startedAt: string; unreturnedLines: StockLine[] };
+  /** Missing on orders saved before refunds were recorded: none was. */
+  refundedYen?: number;
+  /** Missing on orders saved before failed refunds were recorded: none was. */
+  refundFailures?: RefundFailureItem[];
   /** Missing on orders placed before emails were sent: none was. */
   sentEmails?: OrderEmail[];
   /** 1 when created, one more with each write; every change is conditional on the version it read. */
@@ -41,6 +56,15 @@ export type OrderLineItem = {
   variantLabel: LocalizedText;
   unitPriceYen: number;
   quantity: number;
+};
+
+export type RefundFailureItem = {
+  refundId: string;
+  amountYen: number;
+  reason: RefundFailureReason;
+  recordedAt: string; // ISO 8601
+  ownerNotified: boolean;
+  resolvedAt?: string; // ISO 8601
 };
 
 const PARTITION = 'ORDER';
@@ -113,6 +137,19 @@ function toOrder(item: OrderItem): Order {
     customer: item.customer,
     paidAt: item.paidAt === undefined ? undefined : new Date(item.paidAt),
     shipment: item.shipment && { ...item.shipment, shippedAt: new Date(item.shipment.shippedAt) },
+    cancellation: item.cancellation && {
+      startedAt: new Date(item.cancellation.startedAt),
+      unreturnedLines: item.cancellation.unreturnedLines,
+    },
+    refunded: yen(item.refundedYen ?? 0),
+    refundFailures: (item.refundFailures ?? []).map((failure) => ({
+      refundId: failure.refundId,
+      amount: yen(failure.amountYen),
+      reason: failure.reason,
+      recordedAt: new Date(failure.recordedAt),
+      ownerNotified: failure.ownerNotified,
+      resolvedAt: failure.resolvedAt === undefined ? undefined : new Date(failure.resolvedAt),
+    })),
     sentEmails: item.sentEmails ?? [],
     version: item.version,
   };
@@ -141,6 +178,23 @@ function toItem(order: Order): OrderItem {
     customer: order.customer,
     paidAt: order.paidAt?.toISOString(),
     shipment: order.shipment && { ...order.shipment, shippedAt: order.shipment.shippedAt.toISOString() },
+    cancellation: order.cancellation && {
+      startedAt: order.cancellation.startedAt.toISOString(),
+      unreturnedLines: order.cancellation.unreturnedLines.map(({ productSlug, sku, quantity }) => ({
+        productSlug,
+        sku,
+        quantity,
+      })),
+    },
+    refundedYen: order.refunded.yen,
+    refundFailures: order.refundFailures.map((failure) => ({
+      refundId: failure.refundId,
+      amountYen: failure.amount.yen,
+      reason: failure.reason,
+      recordedAt: failure.recordedAt.toISOString(),
+      ownerNotified: failure.ownerNotified,
+      resolvedAt: failure.resolvedAt?.toISOString(),
+    })),
     sentEmails: [...order.sentEmails],
     version: order.version,
   });

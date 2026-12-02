@@ -3,11 +3,19 @@ import type { Clock } from '../../shared-kernel/clock';
 import type { StartUnitOfWork } from '../../shared-kernel/unit-of-work';
 import type { GetOwnerNotifications } from '../../store/application/get-owner-notifications';
 import type { Email, Mailer } from '../domain/mailer';
-import { payOrder, type Order, type OrderEmail, type OrderRepository } from '../domain/order';
+import {
+  notifyRefundFailure,
+  payOrder,
+  recordRefund,
+  recordRefundState,
+  type Order,
+  type OrderEmail,
+  type OrderRepository,
+} from '../domain/order';
 import type { OrderPageUrls } from '../domain/order-page-urls';
 import type { PaymentEvent, Payments } from '../domain/payments';
 import { endCheckout } from './checkout';
-import { newOrderNoticeEmail, orderConfirmationEmail } from './order-emails';
+import { newOrderNoticeEmail, orderConfirmationEmail, refundFailureNoticeEmail } from './order-emails';
 
 /**
  * How many times an event is applied again, the order read anew, when
@@ -45,11 +53,11 @@ export type PaymentEventHandling =
 export type HandlePaymentEvent = (delivery: { payload: string; headers: Headers }) => Promise<PaymentEventHandling>;
 
 /**
- * Use case: the payment service reports what became of a checkout, in a
- * request to the webhook (its body `payload`, and `headers`), which must be
- * signed by the service. The service may deliver an event more than once;
- * each changes the order (and its stock) at most once, and each email goes
- * once, as the order records.
+ * Use case: the payment service reports what became of a checkout, or of its
+ * payment, in a request to the webhook (its body `payload`, and `headers`),
+ * which must be signed by the service. The service may deliver an event more
+ * than once, and in any order; each changes the order (and its stock) at
+ * most once, and each email goes once, as the order records.
  * An event that does not fit the order's status is logged and ignored.
  */
 export function handlePaymentEvent(deps: Deps): HandlePaymentEvent {
@@ -61,6 +69,10 @@ export function handlePaymentEvent(deps: Deps): HandlePaymentEvent {
         return checkoutPaid(deps, event);
       case 'checkout_expired':
         return checkoutExpired(deps, event);
+      case 'payment_refunded':
+        return paymentRefunded(deps, event);
+      case 'refund_failed':
+        return refundsChanged(deps, event);
       case 'other':
         return 'done';
     }
@@ -110,6 +122,97 @@ async function checkoutExpired(
   if (order.status !== 'pending_payment') return ignored(event, `the order is ${order.status}`);
   await endCheckout(deps, order);
   return 'done';
+}
+
+/**
+ * Some of the order's payment was refunded: the order records how much in
+ * all, its status and stock as they are (cancelling an order is the owner's
+ * own step). A report the order has already, or an earlier one delivered
+ * late, changes nothing. Once a refund of the order failed, refunds no
+ * longer only add up, and a late report could undo the failure: the order
+ * records the refunds as the payment service has them now instead.
+ */
+async function paymentRefunded(
+  deps: Deps,
+  event: Extract<PaymentEvent, { type: 'payment_refunded' }>,
+): Promise<PaymentEventHandling> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const order = await deps.orders.byId(event.orderId);
+    if (!order) return ignored(event, 'no such order');
+    if (order.refundFailures.length > 0) return refundsChanged(deps, event);
+    const refunded = recordRefund(order, event.refunded);
+    if (!refunded) return 'done';
+    if ((await deps.orders.update(refunded)) !== 'stale') return 'done';
+  }
+  throw new Error(`Could not record the refund of order ${event.orderId}`);
+}
+
+/**
+ * A refund of the order's payment changed (one failed): the order records
+ * the refunds as the payment service has them now, read after the order,
+ * whatever the order of the reports: the refunded amount (less, once one
+ * failed) and each failed refund, once. Then the owner is told of each
+ * failed refund not told yet, to refund the customer another way; if an
+ * email cannot be sent, the rest wait for the event to be delivered again.
+ * The order's status and stock stay as they are.
+ */
+async function refundsChanged(
+  deps: Deps,
+  event: Extract<PaymentEvent, { type: 'payment_refunded' | 'refund_failed' }>,
+): Promise<PaymentEventHandling> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const order = await deps.orders.byId(event.orderId);
+    if (!order) return ignored(event, 'no such order');
+    if (!order.checkoutSessionId) return ignored(event, 'the order has no payment');
+    const state = await deps.payments.refundState({ checkoutSessionId: order.checkoutSessionId });
+    const updated = recordRefundState(order, state, deps.clock.now());
+    const stored = updated ? await deps.orders.update(updated) : order;
+    if (stored !== 'stale') return sendRefundFailureNotices(deps, stored);
+  }
+  throw new Error(`Could not record the refunds of order ${event.orderId}`);
+}
+
+/**
+ * Sends the owner a notice of each failed refund of `order` they were not
+ * told of yet (nor resolved), recording each on the order as it goes. Without
+ * an address for the owner's notices, each is recorded as told.
+ */
+async function sendRefundFailureNotices(deps: Deps, order: Order): Promise<PaymentEventHandling> {
+  let current = order;
+  const owner = await deps.ownerNotifications();
+  for (const failure of order.refundFailures) {
+    if (failure.ownerNotified || failure.resolvedAt) continue;
+    if (owner.email) {
+      try {
+        await deps.mailer.send(refundFailureNoticeEmail(current, failure, owner.email));
+      } catch (error) {
+        console.error('Sending an email about an order failed', {
+          orderId: order.id,
+          email: 'refund_failure_notice',
+          refundId: failure.refundId,
+          error,
+        });
+        return 'try_again';
+      }
+    }
+    current = await notified(deps, current, failure.refundId);
+  }
+  return 'done';
+}
+
+/** `order` once it records that the owner was told of the failed refund `refundId`, read anew on a conflict. */
+async function notified(deps: Deps, order: Order, refundId: string): Promise<Order> {
+  let current = order;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const changed = notifyRefundFailure(current, refundId);
+    if (!changed) return current;
+    const stored = await deps.orders.update(changed);
+    if (stored !== 'stale') return stored;
+    const latest = await deps.orders.byId(order.id);
+    if (!latest) throw new Error(`Order ${order.id} disappeared while a failed refund was recorded`);
+    current = latest;
+  }
+  throw new Error(`Could not record that the owner was told of refund ${refundId} of order ${order.id}`);
 }
 
 /** Logs that `event` does not fit its order, which it leaves as it is. */

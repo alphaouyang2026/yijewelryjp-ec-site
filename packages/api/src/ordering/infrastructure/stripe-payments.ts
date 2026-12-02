@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import type { Locale } from '../../shared-kernel/locale';
-import type { Customer } from '../domain/order';
-import type { CheckoutSessionRequest, PaymentEvent, Payments } from '../domain/payments';
+import { yen, type Money } from '../../shared-kernel/money';
+import { REFUND_FAILURE_REASONS, type Customer, type RefundFailureReason } from '../domain/order';
+import type { CheckoutSessionRequest, PaymentEvent, Payments, RefundInFull } from '../domain/payments';
 
 /** The shipping charge's name on the payment page, in its locale. */
 const SHIPPING_NAMES: Record<Locale, { fee: string; free: string }> = {
@@ -17,8 +19,11 @@ const SHIPPING_NAMES: Record<Locale, { fee: string; free: string }> = {
  * only in the store's table, not in Stripe Products), with one fixed shipping
  * option, shipping to Japan only, and the customer's phone number. The
  * session's metadata and client reference carry the order number, which the
- * session's events report back. Events come to the webhook signed with the
- * webhook endpoint's signing secret, `webhookSecret`.
+ * session's events report back, and so does its payment's metadata, which
+ * Stripe copies onto the payment's charge, whose refunds' events report it.
+ * Refunds the store makes carry the order number in their own metadata too.
+ * Events come to the webhook signed with the webhook endpoint's signing
+ * secret, `webhookSecret`.
  */
 export function stripePayments(secretKey: string, webhookSecret: string): Payments {
   const stripe = new Stripe(secretKey);
@@ -46,6 +51,43 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
       }
     },
 
+    // The refunds are read first, every time: so asking again (say, after an
+    // answer was lost) never refunds twice, and each attempt can use a new
+    // idempotency key. Stripe answers a key used again with its first answer,
+    // even a 500, for at least 24 hours (docs/designs/15-cancel-orders-and-refunds.md).
+    async refundInFull({ checkoutSessionId, orderId, total }) {
+      const paymentIntent = await paymentIntentOf(stripe, checkoutSessionId);
+      const refunds = await refundsOf(stripe, paymentIntent);
+      const known = refundInFullOf(refunds, total);
+      if (known) return known;
+      let refund: Stripe.Refund;
+      try {
+        // Without an amount, Stripe refunds all that is left of the payment, and refuses once nothing is.
+        refund = await stripe.refunds.create(
+          { payment_intent: paymentIntent, metadata: { orderId } },
+          { idempotencyKey: `refund-${orderId}-${randomUUID()}` },
+        );
+      } catch (error) {
+        if (isMisconfigured(error)) throw error;
+        // Refused, the request made nothing; but another may have refunded meanwhile.
+        if (isRefusal(error)) return refundInFullOf(await refundsOf(stripe, paymentIntent), total) ?? 'failed';
+        // The answer was lost, or Stripe failed: the refund may or may not exist; the next attempt reads it.
+        console.warn('A refund may or may not have been made', { orderId, error });
+        return 'processing';
+      }
+      return refundInFullOf([...refunds, refund], total) ?? 'failed';
+    },
+
+    async refundState({ checkoutSessionId }) {
+      const refunds = await refundsOf(stripe, await paymentIntentOf(stripe, checkoutSessionId));
+      return {
+        refunded: yen(sum(refunds.filter((refund) => refund.status !== 'failed' && refund.status !== 'canceled'))),
+        failed: refunds
+          .filter((refund) => refund.status === 'failed')
+          .map((refund) => ({ refundId: refund.id, amount: yen(refund.amount), reason: failureReasonOf(refund) })),
+      };
+    },
+
     async verifyEvent(payload, headers) {
       const signature = headers.get('stripe-signature');
       if (!signature || !webhookSecret) return 'invalid';
@@ -55,12 +97,79 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
       } catch {
         return 'invalid';
       }
+      if (event.type === 'refund.failed') return refundFailedEvent(stripe, event);
       return paymentEventOf(event);
     },
   };
 }
 
-/** What a Stripe event reports, as a payment event: the checkout sessions' completions and expiries. */
+/** The payment (PaymentIntent) of the checkout session `id`, which must be paid. */
+async function paymentIntentOf(stripe: Stripe, id: string): Promise<string> {
+  const session = await stripe.checkout.sessions.retrieve(id);
+  const paymentIntent = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+  if (!paymentIntent) throw new Error(`Checkout session ${id} has no payment`);
+  if (session.currency !== 'jpy') throw new Error(`Checkout session ${id} is not in yen`);
+  return paymentIntent;
+}
+
+/** Every refund of the payment `paymentIntent`, whatever its status. */
+async function refundsOf(stripe: Stripe, paymentIntent: string): Promise<Stripe.Refund[]> {
+  const refunds: Stripe.Refund[] = [];
+  for await (const refund of stripe.refunds.list({ payment_intent: paymentIntent, limit: 100 })) refunds.push(refund);
+  return refunds;
+}
+
+/**
+ * How refunding in full stands by `refunds`: refunded in full once those
+ * that succeeded make up `total`, processing while one is pending or waits on
+ * the customer; undefined otherwise (another refund is needed, or none can be).
+ */
+function refundInFullOf(refunds: readonly Stripe.Refund[], total: Money): RefundInFull | undefined {
+  if (sum(refunds.filter((refund) => refund.status === 'succeeded')) >= total.yen) return 'fully_refunded';
+  if (refunds.some((refund) => refund.status === 'pending' || refund.status === 'requires_action')) return 'processing';
+  return undefined;
+}
+
+/** The refunds' amount in all, in yen (which has no minor unit). */
+function sum(refunds: readonly Stripe.Refund[]): number {
+  return refunds.reduce((total, refund) => total + refund.amount, 0);
+}
+
+function failureReasonOf(refund: Stripe.Refund): RefundFailureReason {
+  return REFUND_FAILURE_REASONS.find((reason) => reason === refund.failure_reason) ?? 'unknown';
+}
+
+/** Whether Stripe refused the request for good (say, nothing is left to refund): it made nothing. */
+function isRefusal(error: unknown): boolean {
+  return (
+    error instanceof Stripe.errors.StripeInvalidRequestError || error instanceof Stripe.errors.StripeCardError
+  );
+}
+
+/** Whether the request failed for the store's own key, which asking again does not mend. */
+function isMisconfigured(error: unknown): boolean {
+  return (
+    error instanceof Stripe.errors.StripeAuthenticationError || error instanceof Stripe.errors.StripePermissionError
+  );
+}
+
+/**
+ * A refund failed: its order is the one its metadata names (refunds the
+ * store makes), or else the one its charge's does (refunds the owner makes
+ * on Stripe's dashboard; Stripe copied the payment's metadata onto the charge).
+ */
+async function refundFailedEvent(stripe: Stripe, event: Stripe.RefundFailedEvent): Promise<PaymentEvent> {
+  const refund = event.data.object;
+  let orderId = refund.metadata?.orderId;
+  if (!orderId && refund.charge) {
+    const charge = typeof refund.charge === 'string' ? await stripe.charges.retrieve(refund.charge) : refund.charge;
+    orderId = charge.metadata.orderId;
+  }
+  if (!orderId) return { type: 'other', id: event.id };
+  return { type: 'refund_failed', id: event.id, orderId };
+}
+
+/** What a Stripe event reports, as a payment event: the checkout sessions' completions and expiries, and refunds. */
 function paymentEventOf(event: Stripe.Event): PaymentEvent {
   switch (event.type) {
     case 'checkout.session.completed': {
@@ -84,6 +193,14 @@ function paymentEventOf(event: Stripe.Event): PaymentEvent {
       const orderId = session.metadata?.orderId;
       if (!orderId) return { type: 'other', id: event.id };
       return { type: 'checkout_expired', id: event.id, orderId, sessionId: session.id };
+    }
+    case 'charge.refunded': {
+      // Sent for each refund, in part or in full. Stripe copied the payment's metadata onto the charge when it was made.
+      const charge = event.data.object;
+      const orderId = charge.metadata.orderId;
+      if (!orderId) return { type: 'other', id: event.id };
+      // All that has been refunded of the charge so far, in yen (which has no minor unit).
+      return { type: 'payment_refunded', id: event.id, orderId, refunded: yen(charge.amount_refunded) };
     }
     default:
       return { type: 'other', id: event.id };

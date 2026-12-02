@@ -411,6 +411,102 @@ describe('an event the payment service delivers more than once', () => {
   });
 });
 
+describe('the payment service reports a refund', () => {
+  const api = useTestApi();
+
+  beforeEach(async () => {
+    await api.seed.catalog.products([
+      { slug: 'moon-ring', variants: [{ sku: 'moon-ring-9', priceYen: 9_000, onHandStock: 3 }] },
+    ]);
+  });
+
+  /** A customer checks out a ring and pays: its order number, token and checkout session. */
+  async function paidOrder() {
+    const checkout = await checkedOut(api);
+    await deliver(api, api.payments.pay(checkout.session.id));
+    return checkout;
+  }
+
+  /** The order as the admin shows it. */
+  async function adminOrder(order: string) {
+    const owner = await api.owner();
+    const res = await owner.client.api.admin.orders[':orderNumber'].$get({
+      param: { orderNumber: order },
+      query: { locale: 'ja' },
+    });
+    assert(res.status === 200);
+    return res.json();
+  }
+
+  test('the order records how much has been refunded; its status and stock stay as they are', async () => {
+    const { order, session } = await paidOrder();
+    const sentBefore = api.mailer.outbox.length;
+
+    const res = await deliver(api, api.payments.refund(session.id, 3_000));
+
+    expect(res.status).toBe(200);
+    expect(await adminOrder(order)).toMatchObject({ status: 'paid', refundedYen: 3_000 });
+    expect(await stock(api, 'moon-ring')).toEqual({ 'moon-ring-9': { onHand: 2, reserved: 0 } });
+    expect(api.mailer.outbox.length).toBe(sentBefore);
+  });
+
+  test('an order not refunded has nothing refunded', async () => {
+    const { order } = await paidOrder();
+
+    expect(await adminOrder(order)).toMatchObject({ refundedYen: 0 });
+  });
+
+  test('a shipped order refunded in part (say, for a return) stays shipped', async () => {
+    const { order, session } = await paidOrder();
+    const owner = await api.owner();
+    const shipping = await owner.client.api.admin.orders[':orderNumber'].shipment.$post(
+      {
+        param: { orderNumber: order },
+        query: { locale: 'ja' },
+        json: { version: (await adminOrder(order)).version, carrier: 'yamato', trackingNumber: '1' },
+      },
+      { headers: owner.headers },
+    );
+    expect(shipping.status).toBe(200);
+
+    await deliver(api, api.payments.refund(session.id, 3_000));
+
+    expect(await adminOrder(order)).toMatchObject({ status: 'shipped', refundedYen: 3_000 });
+  });
+
+  test('each refund reports the amount refunded so far, which the order records as it is, not added up', async () => {
+    const { order, session } = await paidOrder();
+
+    await deliver(api, api.payments.refund(session.id, 3_000));
+    await deliver(api, api.payments.refund(session.id, 5_000));
+
+    expect(await adminOrder(order)).toMatchObject({ refundedYen: 5_000 });
+  });
+
+  test('a refund delivered again, or an earlier one delivered late, changes nothing', async () => {
+    const { order, session } = await paidOrder();
+    const earlier = api.payments.refund(session.id, 3_000);
+    const later = api.payments.refund(session.id, 5_000);
+    await deliver(api, later);
+    const recorded = await adminOrder(order);
+
+    for (const event of [later, earlier, later]) expect((await deliver(api, event)).status).toBe(200);
+
+    expect(await adminOrder(order)).toEqual(recorded);
+  });
+
+  test('a refund for no order of the store is ignored', async () => {
+    const res = await deliver(api, {
+      type: 'payment_refunded',
+      id: 'evt_elsewhere',
+      orderId: '20261101100000-ZZZZ',
+      refunded: { yen: 1_000 },
+    });
+
+    expect(res.status).toBe(200);
+  });
+});
+
 describe('the webhook', () => {
   const api = useTestApi();
 

@@ -1,6 +1,6 @@
 import type { Locale } from '../../shared-kernel/locale';
 import type { Money } from '../../shared-kernel/money';
-import type { Customer } from './order';
+import type { Customer, RefundState } from './order';
 
 /** What the payment page charges for one order line, with its texts in the order's locale. */
 export type CheckoutSessionLine = {
@@ -32,17 +32,37 @@ export type CheckoutSessionRequest = {
 export type CheckoutSession = { id: string; url: string };
 
 /**
- * What the payment service reports about a checkout session (a payment
- * event), once it is verified to come from the service. Each has the
- * service's own id; the service may deliver one more than once.
+ * What the payment service reports about an order's checkout session or its
+ * payment (a payment event), once it is verified to come from the service.
+ * Each has the service's own id; the service may deliver one more than once,
+ * and in any order.
  */
 export type PaymentEvent =
   /** The customer paid the session's payment page, where they gave their contact details and address. */
   | { type: 'checkout_completed'; id: string; orderId: string; sessionId: string; customer: Customer }
   /** The session's payment page expired unpaid. */
   | { type: 'checkout_expired'; id: string; orderId: string; sessionId: string }
+  /**
+   * Some or all of the order's payment was refunded, on the service's
+   * dashboard or by the store: `refunded` is how much in all, so far.
+   */
+  | { type: 'payment_refunded'; id: string; orderId: string; refunded: Money }
+  /**
+   * A refund of the order's payment failed, maybe after it had succeeded: the
+   * money went back to the store's balance. The store reads the payment's
+   * refunds as they are now (`refundState`) rather than trust one report.
+   */
+  | { type: 'refund_failed'; id: string; orderId: string }
   /** Anything else the service reports: the store has nothing to do with it. */
   | { type: 'other'; id: string };
+
+/**
+ * How refunding an order's payment in full stands: refunded in full (every
+ * refund that makes it up succeeded), still processing (a refund is pending
+ * or waits on the customer, or the service's answer was lost, so it is not
+ * known yet), or failed (the service refused, and no refund is under way).
+ */
+export type RefundInFull = 'fully_refunded' | 'processing' | 'failed';
 
 /**
  * The payment service (Stripe), which the store cannot control: production
@@ -58,6 +78,18 @@ export interface Payments {
    * customer already paid it. Rejects if the service fails.
    */
   expireCheckoutSession(id: string): Promise<'expired' | 'completed'>;
+  /**
+   * Refunds the payment of the checkout session `checkoutSessionId` (the
+   * order `orderId`'s) until it is refunded in full, `total`. It first reads
+   * the payment's refunds, so asking again never refunds twice: only when
+   * those that succeeded fall short, and none is under way, does it refund
+   * all that is left of the payment (a part refunded already is not refunded
+   * again). Safe to ask again whatever it answered, as the owner does to
+   * continue a cancellation.
+   */
+  refundInFull(request: { checkoutSessionId: string; orderId: string; total: Money }): Promise<RefundInFull>;
+  /** The refunds of the session `checkoutSessionId`'s payment as they are now. Rejects if the service fails. */
+  refundState(request: { checkoutSessionId: string }): Promise<RefundState>;
   /**
    * The event a request to the webhook delivers, with its body `payload` and
    * `headers`; 'invalid' unless the service signed it, as no one else can.

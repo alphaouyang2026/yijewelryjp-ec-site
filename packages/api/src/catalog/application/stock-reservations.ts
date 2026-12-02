@@ -5,15 +5,16 @@ import {
   isListed,
   releaseStock as releaseProductStock,
   reserveStock as reserveProductStock,
+  returnStock as returnProductStock,
   sellStock as sellProductStock,
   type Product,
   type ProductRepository,
 } from '../domain/product';
 
 // For the ordering context: checkouts reserve stock of the variants they
-// order, release it when they end without a payment, and sell it once paid.
-// The writes go into the checkout's unit of work, alongside its order's, so
-// they are made together or not at all.
+// order, release it when they end without a payment, and sell it once paid;
+// a cancelled order returns what it sold. The writes go into the order's
+// unit of work, alongside its own, so they are made together or not at all.
 
 /** How many of a variant (named by its product's slug and its SKU) a checkout reserves or releases. */
 export type VariantQuantity = { productSlug: string; sku: string; quantity: number };
@@ -126,6 +127,34 @@ export function sellReservedStock(deps: { products: ProductRepository }): SellRe
       const own = quantities.filter(({ productSlug }) => productSlug === product.slug);
       deps.products.updateIn(unit, sellProductStock(product, own));
     }
+  };
+}
+
+/**
+ * Command, for the ordering context: returns stock a paid order sold, once
+ * the order is cancelled (on-hand stock goes up, reserved stock stays),
+ * adding the writes to `unit`, each conditional on its product being as read.
+ * Answers the quantities it could not return, as their product or variant no
+ * longer exists (a variant sold can be removed; a product is never removed).
+ */
+export type ReturnSoldStock = (command: {
+  unit: UnitOfWork;
+  quantities: readonly VariantQuantity[];
+}) => Promise<VariantQuantity[]>;
+
+export function returnSoldStock(deps: { products: ProductRepository }): ReturnSoldStock {
+  return async ({ unit, quantities }) => {
+    const products = await productsOf(deps, quantities);
+    const unreturned = quantities.filter(
+      ({ productSlug, sku }) => !products.get(productSlug)?.variants.some((variant) => variant.sku === sku),
+    );
+    for (const product of products.values()) {
+      if (!product) continue;
+      const own = quantities.filter(({ productSlug }) => productSlug === product.slug);
+      if (own.every((quantity) => unreturned.includes(quantity))) continue;
+      deps.products.updateIn(unit, returnProductStock(product, own));
+    }
+    return unreturned.map(({ productSlug, sku, quantity }) => ({ productSlug, sku, quantity }));
   };
 }
 

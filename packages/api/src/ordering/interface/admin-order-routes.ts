@@ -3,11 +3,13 @@ import { Hono } from 'hono';
 import * as z from 'zod';
 import { jsonBody } from '../../interface/json-body';
 import { localeQuery } from '../../interface/locale-query';
+import type { CancelOrder, SendCancellationNotice } from '../application/cancel-order';
 import {
   CARRIERS,
   ORDER_STATUSES,
   type GetAdminOrder,
   type ListAdminOrders,
+  type ResolveRefundFailures,
   type SendShippingNotice,
   type ShipOrder,
 } from '../application/manage-orders';
@@ -45,12 +47,18 @@ const shipmentBody = jsonBody(
     }),
 );
 
+/** What a change that only confirms what the owner saw sends: the order's version. */
+const versionBody = jsonBody(z.object({ version: z.number({ error: 'invalid' }).int({ error: 'invalid' }) }));
+
 /** The admin's orders, behind the owner-only guard (mounted in the admin route group). */
 export function adminOrderRoutes(useCases: {
   listAdminOrders: ListAdminOrders;
   getAdminOrder: GetAdminOrder;
   shipOrder: ShipOrder;
   sendShippingNotice: SendShippingNotice;
+  cancelOrder: CancelOrder;
+  sendCancellationNotice: SendCancellationNotice;
+  resolveRefundFailures: ResolveRefundFailures;
 }) {
   return (
     new Hono()
@@ -93,6 +101,60 @@ export function adminOrderRoutes(useCases: {
             return c.json({ error: 'not_found' } as const, 404);
           case 'invalid_status_transition':
             return c.json({ error: 'invalid_status_transition' } as const, 409);
+        }
+      })
+      // Cancels a paid order, refunding it in full, or continues its cancellation. The answer is the order:
+      // 200 once cancelled, 202 while the refund is not confirmed (the owner continues it later).
+      .post('/:orderNumber/cancellation', localeQuery, versionBody, async (c) => {
+        const cancelling = await useCases.cancelOrder({
+          orderNumber: c.req.param('orderNumber'),
+          version: c.req.valid('json').version,
+          locale: c.req.valid('query').locale,
+        });
+        switch (cancelling.outcome) {
+          case 'cancelled':
+            return c.json(cancelling.order, 200);
+          case 'processing':
+            return c.json(cancelling.order, 202);
+          case 'not_found':
+            return c.json({ error: 'not_found' } as const, 404);
+          case 'stale':
+            return c.json({ error: 'stale_version' } as const, 409);
+          case 'invalid_status_transition':
+            return c.json({ error: 'invalid_status_transition' } as const, 409);
+          case 'refund_failed':
+            return c.json({ error: 'refund_failed' } as const, 502);
+        }
+      })
+      // Sends again a cancellation notice that could not be sent; the answer is the order.
+      .post('/:orderNumber/cancellation-notice', localeQuery, async (c) => {
+        const sending = await useCases.sendCancellationNotice({
+          orderNumber: c.req.param('orderNumber'),
+          locale: c.req.valid('query').locale,
+        });
+        switch (sending.outcome) {
+          case 'sent':
+            return c.json(sending.order, 200);
+          case 'not_found':
+            return c.json({ error: 'not_found' } as const, 404);
+          case 'invalid_status_transition':
+            return c.json({ error: 'invalid_status_transition' } as const, 409);
+        }
+      })
+      // Marks the order's failed refunds resolved, once the owner refunded the customer another way.
+      .post('/:orderNumber/refund-failures/resolution', localeQuery, versionBody, async (c) => {
+        const resolving = await useCases.resolveRefundFailures({
+          orderNumber: c.req.param('orderNumber'),
+          version: c.req.valid('json').version,
+          locale: c.req.valid('query').locale,
+        });
+        switch (resolving.outcome) {
+          case 'resolved':
+            return c.json(resolving.order, 200);
+          case 'not_found':
+            return c.json({ error: 'not_found' } as const, 404);
+          case 'stale':
+            return c.json({ error: 'stale_version' } as const, 409);
         }
       })
   );

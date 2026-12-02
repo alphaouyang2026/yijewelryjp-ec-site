@@ -7,7 +7,9 @@ import {
   taxIncluded,
   type Carrier,
   type Customer,
+  type FailedRefund,
   type Order,
+  type RefundFailureReason,
   type Shipment,
   type ShippingAddress,
 } from '../domain/order';
@@ -194,6 +196,117 @@ export function shippingNoticeEmail(order: Order, customer: Customer, shipment: 
     { paragraphs: [texts.closing, [STORE_NAME]] },
   ];
   return renderEmail({ to: customer.email, subject: texts.subject(order.id), sections });
+}
+
+/** The texts of the cancellation notice in each locale. */
+type CancellationTexts = {
+  subject(orderNumber: string): string;
+  intro(refunded: string): string[];
+  closing: string[];
+};
+
+const CANCELLATION_TEXTS: Record<Locale, CancellationTexts> = {
+  ja: {
+    subject: (number) => `【${STORE_NAME}】ご注文をキャンセルしました（ご注文番号 ${number}）`,
+    intro: (refunded) => [
+      `このたびは ${STORE_NAME} をご利用いただき、誠にありがとうございます。`,
+      `ご注文をキャンセルし、お支払いいただいた ${refunded} を全額返金いたしました。`,
+      'カード会社によっては、ご利用明細に反映されるまでお時間がかかる場合があります。',
+    ],
+    closing: ['ご不明な点がございましたら、このメールにご返信ください。'],
+  },
+  zh: {
+    subject: (number) => `【${STORE_NAME}】您的订单已取消（订单号 ${number}）`,
+    intro: (refunded) => [
+      `感谢您在 ${STORE_NAME} 购物。`,
+      `您的订单已取消，您支付的 ${refunded} 已全额退款。`,
+      '退款显示在信用卡账单上所需的时间因发卡机构而异。',
+    ],
+    closing: ['如有任何疑问，请直接回复此邮件。'],
+  },
+  en: {
+    subject: (number) => `[${STORE_NAME}] Your order has been cancelled (order ${number})`,
+    intro: (refunded) => [
+      `Thank you for shopping at ${STORE_NAME}.`,
+      `Your order has been cancelled, and the ${refunded} you paid has been refunded in full.`,
+      'Depending on your card issuer, it may take some time for the refund to appear on your statement.',
+    ],
+    closing: ['If you have any questions, just reply to this email.'],
+  },
+};
+
+/**
+ * The cancellation notice the customer gets once the owner has cancelled the
+ * order, in the locale they ordered in: that it is cancelled and refunded in
+ * full, the order's lines, and the link to the order page.
+ */
+export function cancellationNoticeEmail(order: Order, customer: Customer, orderPageUrl: string): Email {
+  const confirmation = CONFIRMATION_TEXTS[order.locale];
+  const texts = CANCELLATION_TEXTS[order.locale];
+  const sections: EmailSection[] = [
+    {
+      paragraphs: [
+        [confirmation.greeting(customer.shippingAddress.name)],
+        texts.intro(formatYen(order.total)),
+        [confirmation.orderNumber(order.id)],
+      ],
+    },
+    { heading: confirmation.lines, paragraphs: lineParagraphs(order, order.locale) },
+    { heading: confirmation.orderPage, paragraphs: [[confirmation.orderPageIntro], { link: orderPageUrl }] },
+    { paragraphs: [texts.closing, [STORE_NAME]] },
+  ];
+  return renderEmail({ to: customer.email, subject: texts.subject(order.id), sections });
+}
+
+/** Why a refund failed, in Japanese, as Stripe explains each reason. */
+const REFUND_FAILURE_REASONS_JA: Record<RefundFailureReason, string> = {
+  lost_or_stolen_card: '元のカードが紛失・盗難の届け出をされています',
+  expired_or_canceled_card: '元のカードが有効期限切れか、解約されています',
+  charge_for_pending_refund_disputed: '返金の処理中に、お客様がこの支払いに異議を申し立てました',
+  insufficient_funds: 'Stripe の残高不足のため、45 日以上返金を処理できませんでした',
+  declined: 'Stripe の提携金融機関が返金を拒否しました',
+  merchant_request: 'ストアの依頼により返金が失敗しました',
+  unknown: '原因は不明です',
+};
+
+/**
+ * The notice the owner gets when a refund of an order's payment failed, in
+ * Japanese (as the new order notice): the order, the amount and why, how to
+ * reach the customer, and what to do: refund them another way, then mark it
+ * resolved in the admin.
+ */
+export function refundFailureNoticeEmail(order: Order, failure: FailedRefund, to: string): Email {
+  const texts = CONFIRMATION_TEXTS.ja;
+  const sections: EmailSection[] = [
+    {
+      paragraphs: [
+        ['Stripe での返金が失敗しました。返金しようとした金額は、ストアの Stripe 残高に戻ります。'],
+        [texts.orderNumber(order.id), `返金できなかった金額：${formatYen(failure.amount)}`, `理由：${REFUND_FAILURE_REASONS_JA[failure.reason]}`],
+      ],
+    },
+    {
+      heading: '対応のお願い',
+      paragraphs: [
+        [
+          'お客様に連絡し、銀行振込など別の方法で返金してください。',
+          '対応が済んだら、管理画面の注文ページで「対応済みにする」を押してください。',
+        ],
+      ],
+    },
+    ...(order.customer
+      ? [
+          {
+            heading: 'お客様の連絡先',
+            paragraphs: [[order.customer.shippingAddress.name, order.customer.email, ...(order.customer.phone ? [order.customer.phone] : [])]],
+          },
+        ]
+      : []),
+  ];
+  return renderEmail({
+    to,
+    subject: `【返金失敗】ご注文番号 ${order.id}（${formatYen(failure.amount)}）`,
+    sections,
+  });
 }
 
 /** Each locale's name, in Japanese. */
