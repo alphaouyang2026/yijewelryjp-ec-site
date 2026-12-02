@@ -28,6 +28,11 @@ const paidOrder: AdminOrder = {
   phone: '+819012345678',
   shipment: null,
   shippingNoticeSent: false,
+  cancelling: false,
+  cancellationNoticeSent: false,
+  unreturnedLines: [],
+  refundedYen: 0,
+  refundFailures: [],
   version: 5,
 };
 
@@ -37,6 +42,14 @@ const shippedOrder: AdminOrder = {
   shipment: { carrier: 'other', carrierName: '西濃運輸', trackingNumber: 'A-1', shippedAt: '2026-11-03T06:00:00.000Z' },
   shippingNoticeSent: true,
   version: 7,
+};
+
+const cancelledOrder: AdminOrder = {
+  ...paidOrder,
+  status: 'cancelled',
+  cancellationNoticeSent: true,
+  refundedYen: 18_800,
+  version: 8,
 };
 
 /** Each term of the page's first description list with its value. */
@@ -212,4 +225,224 @@ test('a shipping notice that still cannot be sent is not said to be sent', async
   expect(screen.queryByText('発送通知メールを送信しました。')).not.toBeInTheDocument();
   expect(screen.getByText('発送通知メールをお客様に送信できませんでした。')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '発送通知メールを送信' })).toBeEnabled();
+});
+
+test('an order refunded in part shows how much', async () => {
+  server.use(mockApi.adminSession(ownerSession), mockApi.adminOrder({ ...shippedOrder, refundedYen: 3_000 }));
+
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  await screen.findByRole('heading', { level: 1 });
+  expect(details().at(-1)).toEqual(['返金額', '¥3,000']);
+});
+
+test('the owner cancels a paid order once they confirm: the version goes with the CSRF token, and the page shows it cancelled', async () => {
+  let current = paidOrder;
+  const requests: Request[] = [];
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder(() => current),
+    mockApi.adminCancelOrder(() => {
+      current = cancelledOrder;
+      return { status: 200, body: cancelledOrder };
+    }, requests),
+  );
+  const user = userEvent.setup();
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  const panel = await screen.findByRole('region', { name: 'キャンセルと返金' });
+  expect(within(panel).getByText('この注文をキャンセルし、お支払い金額 ¥18,800 を Stripe で全額返金します。売れた数量は在庫に戻ります。')).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'キャンセルして返金…' }));
+  expect(requests).toEqual([]);
+  expect(within(panel).getByText('キャンセルは取り消せません。この注文をキャンセルしますか？')).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'キャンセルして返金する' }));
+
+  expect(await screen.findByText('キャンセルし、全額返金しました。')).toBeInTheDocument();
+  expect(requests[0]?.headers.get('X-CSRF-Token')).toBe(ownerSession.csrfToken);
+  expect(new URL(requests[0]?.url ?? '').searchParams.get('locale')).toBe('ja');
+  expect(await requests[0]?.json()).toEqual({ version: 5 });
+  await waitFor(() => expect(details()[1]).toEqual(['状態', 'キャンセル']));
+  expect(details().at(-1)).toEqual(['返金額', '¥18,800']);
+  expect(screen.queryByRole('region', { name: 'キャンセルと返金' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '発送済みにする' })).not.toBeInTheDocument();
+});
+
+test('the owner can step back from cancelling: nothing is sent', async () => {
+  const requests: Request[] = [];
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder(paidOrder),
+    mockApi.adminCancelOrder({ status: 200, body: cancelledOrder }, requests),
+  );
+  const user = userEvent.setup();
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  await user.click(await screen.findByRole('button', { name: 'キャンセルして返金…' }));
+  await user.click(screen.getByRole('button', { name: 'やめる' }));
+
+  expect(screen.getByRole('button', { name: 'キャンセルして返金…' })).toBeInTheDocument();
+  expect(requests).toEqual([]);
+});
+
+test('a refund not confirmed yet: the page says the cancellation is in progress, offers to continue it, and does not offer to ship', async () => {
+  const cancelling: AdminOrder = { ...paidOrder, cancelling: true, version: 6 };
+  let current = paidOrder;
+  const requests: Request[] = [];
+  const answers = [
+    () => {
+      current = cancelling;
+      return { status: 202 as const, body: cancelling };
+    },
+    () => {
+      current = cancelledOrder;
+      return { status: 200 as const, body: cancelledOrder };
+    },
+  ];
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder(() => current),
+    mockApi.adminCancelOrder(() => (answers.shift() ?? answers[0])!(), requests),
+  );
+  const user = userEvent.setup();
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  await user.click(await screen.findByRole('button', { name: 'キャンセルして返金…' }));
+  await user.click(screen.getByRole('button', { name: 'キャンセルして返金する' }));
+
+  expect(await screen.findByText('返金を処理中です。しばらくしてから「キャンセルを続ける」を押してください。')).toBeInTheDocument();
+  expect(
+    await screen.findByText('返金の完了を確認できていないため、キャンセルは処理中です。この間は発送できません。'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '発送済みにする' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'キャンセルして返金…' })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'キャンセルを続ける' }));
+
+  expect(await screen.findByText('キャンセルし、全額返金しました。')).toBeInTheDocument();
+  expect(await requests[1]?.json()).toEqual({ version: 6 });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'キャンセルを続ける' })).not.toBeInTheDocument());
+});
+
+test('the payment service refuses the refund: the page says so, and the order stays paid', async () => {
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder(paidOrder),
+    mockApi.adminCancelOrder({ status: 502, body: { error: 'refund_failed' } }),
+  );
+  const user = userEvent.setup();
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  await user.click(await screen.findByRole('button', { name: 'キャンセルして返金…' }));
+  await user.click(screen.getByRole('button', { name: 'キャンセルして返金する' }));
+
+  expect(
+    await screen.findByText('Stripe が返金を受け付けなかったため、キャンセルできませんでした。注文は支払い済みのままです。'),
+  ).toBeInTheDocument();
+  expect(details()[1]).toEqual(['状態', '支払い済み']);
+  expect(screen.getByRole('button', { name: '発送済みにする' })).toBeInTheDocument();
+});
+
+test('a cancellation notice that could not be sent says so, and the owner sends it again', async () => {
+  let current: AdminOrder = { ...cancelledOrder, cancellationNoticeSent: false };
+  const requests: Request[] = [];
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder(() => current),
+    mockApi.adminSendCancellationNotice(() => {
+      current = cancelledOrder;
+      return { status: 200, body: cancelledOrder };
+    }, requests),
+  );
+  const user = userEvent.setup();
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  expect(await screen.findByText('キャンセル通知メールをお客様に送信できませんでした。')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'キャンセル通知メールを送信' }));
+
+  expect(await screen.findByText('キャンセル通知メールを送信しました。')).toBeInTheDocument();
+  expect(requests[0]?.headers.get('X-CSRF-Token')).toBe(ownerSession.csrfToken);
+  await waitFor(() => expect(screen.queryByText('キャンセル通知メールをお客様に送信できませんでした。')).not.toBeInTheDocument());
+});
+
+test('a cancelled order lists what did not go back to stock, as its variant was removed', async () => {
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder({
+      ...cancelledOrder,
+      unreturnedLines: [{ name: '月のリング', variantLabel: '9号', sku: 'moon-ring-9', quantity: 2 }],
+    }),
+  );
+
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  expect(
+    await screen.findByText(
+      '次の商品は、規格が削除されているため在庫に戻していません。必要なら、商品の編集で在庫数を直してください。',
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText('月のリング（9号）× 2')).toBeInTheDocument();
+});
+
+test('failed refunds show the amount, why and when, what to do; the owner marks them resolved', async () => {
+  const failed: AdminOrder = {
+    ...cancelledOrder,
+    refundedYen: 0,
+    refundFailures: [
+      {
+        refundId: 're_1',
+        amountYen: 18_800,
+        reason: 'expired_or_canceled_card',
+        recordedAt: '2026-11-12T06:30:00.000Z',
+        resolvedAt: null,
+      },
+    ],
+    version: 9,
+  };
+  const resolved: AdminOrder = {
+    ...failed,
+    refundFailures: [{ ...failed.refundFailures[0]!, resolvedAt: '2026-11-13T01:00:00.000Z' }],
+    version: 10,
+  };
+  let current = failed;
+  const requests: Request[] = [];
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder(() => current),
+    mockApi.adminResolveRefundFailures(() => {
+      current = resolved;
+      return { status: 200, body: resolved };
+    }, requests),
+  );
+  const user = userEvent.setup();
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  const section = await screen.findByRole('region', { name: '返金の失敗' });
+  expect(within(section).getByText('¥18,800：元のカードが有効期限切れか、解約されています')).toBeInTheDocument();
+  expect(within(section).getByText('2026年11月12日 15:30 に記録')).toBeInTheDocument();
+  expect(within(section).getByText(/別の方法で返金してから/)).toBeInTheDocument();
+  await user.click(within(section).getByRole('button', { name: '対応済みにする' }));
+
+  expect(await screen.findByText('返金の失敗を対応済みにしました。')).toBeInTheDocument();
+  expect(requests[0]?.headers.get('X-CSRF-Token')).toBe(ownerSession.csrfToken);
+  expect(await requests[0]?.json()).toEqual({ version: 9 });
+  await waitFor(() => expect(within(section).getByText('2026年11月13日 10:00 に対応済み')).toBeInTheDocument());
+  expect(within(section).queryByRole('button', { name: '対応済みにする' })).not.toBeInTheDocument();
+});
+
+test('failed refunds read in the page’s locale', async () => {
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder({
+      ...cancelledOrder,
+      refundFailures: [
+        { refundId: 're_1', amountYen: 3_000, reason: 'declined', recordedAt: '2026-11-12T06:30:00.000Z', resolvedAt: null },
+      ],
+    }),
+  );
+
+  renderRoute('/en/admin/orders/20261101100000-7KQ3');
+
+  const section = await screen.findByRole('region', { name: 'Failed refunds' });
+  expect(within(section).getByText('¥3,000: Stripe’s partner bank declined the refund')).toBeInTheDocument();
+  expect(within(section).getByRole('button', { name: 'Mark resolved' })).toBeInTheDocument();
 });

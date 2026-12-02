@@ -3,8 +3,13 @@ import { useRevalidator } from 'react-router';
 import { fieldErrorsOf, type FieldErrors } from './adminForms';
 import type { InvalidInput } from './api';
 
-/** Why an admin change changed nothing: invalid input, a failure, an outdated version, or a status change not allowed. */
-export type ChangeProblem = 'invalid' | 'failed' | 'stale' | 'invalidTransition';
+/**
+ * Why an admin change did not do what was asked: invalid input, a failure,
+ * an outdated version, or a status change not allowed; or it is still
+ * processing (202: say, a refund not confirmed yet), or the payment service
+ * refused a refund (502 refund_failed).
+ */
+export type ChangeProblem = 'invalid' | 'failed' | 'stale' | 'invalidTransition' | 'processing' | 'refundFailed';
 
 /** What an admin page tells the owner after a change: which change was `Done`, or why nothing changed. */
 export type ChangeNotice<Done extends string> =
@@ -29,6 +34,8 @@ export function useAdminChanges<Done extends string>(initial: ChangeNotice<Done>
    * whether the change did what was asked (say, an email the API could not
    * send), and if not the notice says it failed. A 400's field errors go to
    * `onInvalid`; without it, a 400 is a failure (there is no field to show them by).
+   * A 202 (accepted, still processing) and a 502 refund_failed changed the
+   * data too: the notice says so, and the data is reloaded.
    */
   async function send(
     request: () => Promise<Response>,
@@ -47,7 +54,14 @@ export function useAdminChanges<Done extends string>(initial: ChangeNotice<Done>
     setBusy(true);
     try {
       const res = await request();
-      if (res.ok) {
+      if (res.status === 202) {
+        onStored?.(await res.json());
+        setNotice({ tone: 'problem', text: 'processing' });
+        await revalidator.revalidate();
+      } else if (res.status === 502 && ((await res.clone().json()) as { error?: string }).error === 'refund_failed') {
+        setNotice({ tone: 'problem', text: 'refundFailed' });
+        await revalidator.revalidate();
+      } else if (res.ok) {
         const stored: unknown = await res.json();
         onStored?.(stored);
         setNotice(succeeded && !succeeded(stored) ? { tone: 'problem', text: 'failed' } : { tone: 'done', text: done });

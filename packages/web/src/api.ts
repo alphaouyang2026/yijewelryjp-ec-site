@@ -52,6 +52,8 @@ export type AdminOrderSummary = AdminOrderList['orders'][number];
 export type OrderStatus = AdminOrderSummary['status'];
 export type AdminOrder = InferResponseType<(typeof api.admin.orders)[':orderNumber']['$get'], 200>;
 export type Carrier = NonNullable<AdminOrder['shipment']>['carrier'];
+/** Why a refund of an order's payment failed, as the payment service reports it. */
+export type RefundFailureReason = AdminOrder['refundFailures'][number]['reason'];
 export type AdminCategory = AdminCategoryList['categories'][number];
 
 /** The answer (400) to an admin form with invalid fields: each field's error code, by its path in the request body. */

@@ -9,7 +9,8 @@ import styles from './AdminTable.module.css';
 /**
  * The admin's orders as a table: each one's number (linking to its page),
  * when it was placed, who receives it, how many pieces, its total and its
- * status. `emptyText` when there are none.
+ * status, flagged when a refund of it failed that the owner has not
+ * resolved. `emptyText` when there are none.
  */
 export function AdminOrderTable({ orders, emptyText }: { orders: AdminOrderSummary[]; emptyText: string }) {
   const locale = useLocale();
@@ -42,7 +43,10 @@ export function AdminOrderTable({ orders, emptyText }: { orders: AdminOrderSumma
               <td>{order.recipient ?? list.none}</td>
               <td className={styles.number}>{order.quantity}</td>
               <td className={styles.number}>{formatYen(order.totalYen)}</td>
-              <td>{text.orderStatus[order.status]}</td>
+              <td>
+                {text.orderStatus[order.status]}
+                {order.refundFailed && <strong className={styles.flag}>{list.refundFailed}</strong>}
+              </td>
             </tr>
           ))}
         </tbody>

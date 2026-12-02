@@ -1,0 +1,27 @@
+.panel {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--shipment-form-max-width);
+  margin-bottom: var(--space-5);
+  padding: var(--space-3);
+  border: var(--line-width) solid var(--color-hairline);
+}
+
+.title {
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+}
+
+.confirm {
+  font-weight: var(--font-weight-medium);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.start {
+  justify-self: start;
+}

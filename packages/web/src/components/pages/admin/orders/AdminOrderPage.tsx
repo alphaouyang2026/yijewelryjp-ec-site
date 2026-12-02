@@ -4,7 +4,7 @@ import { useAdminChanges } from '../../../../adminChanges';
 import type { FieldErrors } from '../../../../adminForms';
 import { api, type AdminOrder } from '../../../../api';
 import { carrierNameOf } from '../../../../carriers';
-import { formatDateTime } from '../../../../i18n/format';
+import { formatDateTime, formatYen } from '../../../../i18n/format';
 import type { Locale } from '../../../../i18n/locales';
 import type { Messages } from '../../../../i18n/messages/ja';
 import { useLocale } from '../../../../i18n/useLocale';
@@ -17,16 +17,21 @@ import { AdminPageHeading } from '../../../molecules/AdminPageHeading';
 import { DetailList } from '../../../molecules/DetailList';
 import { ShippingAddress } from '../../../molecules/ShippingAddress';
 import { AdminChangeNotice } from '../../../organisms/AdminChangeNotice';
+import { CancelOrderPanel } from '../../../organisms/CancelOrderPanel';
 import { OrderLines } from '../../../organisms/OrderLines';
+import { RefundFailureList } from '../../../organisms/RefundFailureList';
 import { ShipmentForm, type ShipmentValues } from '../../../organisms/ShipmentForm';
 import { useCsrfHeaders } from '../adminSession';
 import type { adminOrderLoader } from './adminOrderLoader';
 
 /**
  * One order, in any status: when it was placed, its status, the locale the
- * customer ordered in and how to reach them, how it shipped, its lines and
- * amounts, and where it ships. A paid order has the form that ships it; a
- * shipped one whose notice could not be sent, the way to send it again.
+ * customer ordered in and how to reach them, how it shipped, how much was
+ * refunded and which refunds failed, its lines and amounts, and where it
+ * ships. A paid order has the form that ships it and the way to cancel it,
+ * refunding it in full; while its cancellation is in progress, the way to
+ * continue it. A shipped or cancelled one whose notice could not be sent has
+ * the way to send it again; failed refunds, the way to mark them resolved.
  */
 export function AdminOrderPage() {
   const { order } = useLoaderData<typeof adminOrderLoader>();
@@ -35,7 +40,9 @@ export function AdminOrderPage() {
   const detail = text.order;
   const locale = useLocale();
   const headers = useCsrfHeaders();
-  const changes = useAdminChanges<'shipped' | 'noticeSent'>();
+  const changes = useAdminChanges<
+    'shipped' | 'noticeSent' | 'cancelled' | 'cancellationNoticeSent' | 'refundFailuresResolved'
+  >();
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const param = { orderNumber: order.orderNumber };
@@ -60,6 +67,31 @@ export function AdminOrderPage() {
       succeeded: (stored) => (stored as AdminOrder).shippingNoticeSent,
     });
 
+  // 202 while the refund is not confirmed, 502 when the payment service refuses it: the notice says so.
+  const cancel = () =>
+    changes.send(
+      () =>
+        api.admin.orders[':orderNumber'].cancellation.$post(
+          { param, query, json: { version: order.version } },
+          { headers },
+        ),
+      { done: 'cancelled' },
+    );
+  const sendCancellationNotice = () =>
+    changes.send(() => api.admin.orders[':orderNumber']['cancellation-notice'].$post({ param, query }, { headers }), {
+      done: 'cancellationNoticeSent',
+      succeeded: (stored) => (stored as AdminOrder).cancellationNoticeSent,
+    });
+  const resolveRefundFailures = () =>
+    changes.send(
+      () =>
+        api.admin.orders[':orderNumber']['refund-failures'].resolution.$post(
+          { param, query, json: { version: order.version } },
+          { headers },
+        ),
+      { done: 'refundFailuresResolved' },
+    );
+
   async function reload() {
     setErrors({});
     await changes.reload();
@@ -74,8 +106,15 @@ export function AdminOrderPage() {
       </AdminPageHeading>
       <AdminChangeNotice
         notice={changes.notice}
-        doneText={{ shipped: detail.shipped, noticeSent: detail.noticeSent }}
+        doneText={{
+          shipped: detail.shipped,
+          noticeSent: detail.noticeSent,
+          cancelled: detail.cancelled,
+          cancellationNoticeSent: detail.cancellationNoticeSent,
+          refundFailuresResolved: detail.refundFailuresResolved,
+        }}
         staleText={detail.stale}
+        problemText={{ processing: detail.cancelProcessing, refundFailed: detail.refundFailed }}
         onReload={reload}
       />
       <DetailList
@@ -86,8 +125,40 @@ export function AdminOrderPage() {
           { term: detail.email, value: order.email ?? detail.none },
           { term: detail.phone, value: order.phone ?? detail.none },
           ...shipmentDetails(order, messages, locale),
+          ...(order.refundedYen > 0 ? [{ term: detail.refunded, value: formatYen(order.refundedYen) }] : []),
         ]}
       />
+      {order.refundFailures.length > 0 && (
+        <RefundFailureList failures={order.refundFailures} busy={changes.busy} onResolve={resolveRefundFailures} />
+      )}
+      {order.cancelling && (
+        <Notice tone="problem">
+          <span>{detail.cancelling}</span>
+          <Button variant="secondary" disabled={changes.busy} onClick={cancel}>
+            {detail.continueCancel}
+          </Button>
+        </Notice>
+      )}
+      {order.status === 'cancelled' && !order.cancellationNoticeSent && (
+        <Notice tone="problem">
+          <span>{detail.cancellationNoticeUnsent}</span>
+          <Button variant="secondary" disabled={changes.busy} onClick={sendCancellationNotice}>
+            {detail.sendCancellationNotice}
+          </Button>
+        </Notice>
+      )}
+      {order.unreturnedLines.length > 0 && (
+        <Notice tone="problem">
+          <div>
+            <p>{detail.unreturned}</p>
+            <ul>
+              {order.unreturnedLines.map((line) => (
+                <li key={line.sku}>{detail.unreturnedLine(line.name, line.variantLabel, line.quantity)}</li>
+              ))}
+            </ul>
+          </div>
+        </Notice>
+      )}
       {order.shipment && !order.shippingNoticeSent && (
         <Notice tone="problem">
           <span>{detail.noticeUnsent}</span>
@@ -96,7 +167,12 @@ export function AdminOrderPage() {
           </Button>
         </Notice>
       )}
-      {order.status === 'paid' && <ShipmentForm errors={errors} submitting={changes.busy} onSubmit={ship} />}
+      {order.status === 'paid' && !order.cancelling && (
+        <>
+          <ShipmentForm errors={errors} submitting={changes.busy} onSubmit={ship} />
+          <CancelOrderPanel totalYen={order.totalYen} busy={changes.busy} onCancel={cancel} />
+        </>
+      )}
       <OrderLines order={order} />
       <ShippingAddress address={order.shippingAddress} />
     </>
