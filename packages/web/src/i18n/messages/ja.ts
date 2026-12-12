@@ -291,7 +291,7 @@ export const ja = {
       continueCancel: 'キャンセルを続ける',
       cancelled: 'キャンセルし、全額返金しました。',
       cancelProcessing: '返金を処理中です。しばらくしてから「キャンセルを続ける」を押してください。',
-      refundFailed: 'Stripe が返金を受け付けなかったため、キャンセルできませんでした。注文は支払い済みのままです。',
+      refundRefused: 'Stripe が返金を受け付けなかったため、キャンセルできませんでした。注文は支払い済みのままです。',
       cancellationNoticeSent: 'キャンセル通知メールを送信しました。',
       cancellationNoticeUnsent: 'キャンセル通知メールをお客様に送信できませんでした。',
       sendCancellationNotice: 'キャンセル通知メールを送信',

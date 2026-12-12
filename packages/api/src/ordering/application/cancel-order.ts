@@ -54,7 +54,7 @@ export type CancelOrder = (command: {
   /** Only a paid order can be cancelled. */
   | { outcome: 'invalid_status_transition' }
   /** The payment service refused the refund, and none is under way: the order stays paid, and can ship. */
-  | { outcome: 'refund_failed' }
+  | { outcome: 'refund_refused' }
 >;
 
 /**
@@ -89,8 +89,8 @@ export function cancelOrder(deps: Deps): CancelOrder {
         return cancelRefunded(deps, order, locale);
       case 'processing':
         return processing(deps, marked, locale);
-      case 'failed':
-        return refundFailed(deps, marked, locale);
+      case 'refused':
+        return refundRefused(deps, marked, locale);
     }
   };
 }
@@ -154,13 +154,13 @@ async function processing(deps: Deps, marked: Order, locale: Locale): ReturnType
  * cancellation mark goes, read anew on a conflict. If it could not be
  * dropped, the cancellation stays in progress for the owner to continue.
  */
-async function refundFailed(deps: Deps, marked: Order, locale: Locale): ReturnType<CancelOrder> {
+async function refundRefused(deps: Deps, marked: Order, locale: Locale): ReturnType<CancelOrder> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const latest = await deps.orders.byId(marked.id);
     if (!latest) throw new Error(`Order ${marked.id} disappeared while it was cancelled`);
     const dropped = dropCancellation(latest);
-    if (!dropped) return { outcome: 'refund_failed' };
-    if ((await deps.orders.update(dropped)) !== 'stale') return { outcome: 'refund_failed' };
+    if (!dropped) return { outcome: 'refund_refused' };
+    if ((await deps.orders.update(dropped)) !== 'stale') return { outcome: 'refund_refused' };
   }
   return processing(deps, marked, locale);
 }

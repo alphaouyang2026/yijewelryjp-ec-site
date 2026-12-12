@@ -181,10 +181,10 @@ sequenceDiagram
         Note over Cancel,Orders: 退款处理中或结果不明，保留取消标记
         Cancel-->>Routes: processing
         Routes-->>UI: HTTP 202，显示继续取消
-    else failed
+    else refused
         Cancel->>Orders: updateIn(Tx, Order 移除取消标记)
         Cancel->>Tx: commit()，订单仍为 paid
-        Cancel-->>Routes: refund_failed，移除未确认时返回 processing
+        Cancel-->>Routes: refund_refused，移除未确认时返回 processing
         Routes-->>UI: HTTP 502，或 HTTP 202 等待继续处理
     end
 ```
@@ -218,7 +218,7 @@ sequenceDiagram
             Pay-->>Cancel: processing，下次重新列出退款核对
         else 明确拒绝
             Pay->>Stripe: 再次列出退款
-            Pay-->>Cancel: 按前两条判断，都不符合时返回 failed
+            Pay-->>Cancel: 按前两条判断，都不符合时返回 refused
         end
     end
 ```
@@ -243,7 +243,7 @@ sequenceDiagram
         Cancel->>Orders: byId(orderNumber)
         Orders-->>Cancel: Order，带取消标记
         Note over Cancel,Orders: 跳过保存标记，从 refundInFull 开始，后续与第一张序列图相同
-        Cancel-->>Routes: cancelled、processing 或 refund_failed
+        Cancel-->>Routes: cancelled、processing 或 refund_refused
         Routes-->>UI: HTTP 200、202 或 502
     else 订单已取消，通知未发送
         UI->>Routes: POST cancellation-notice

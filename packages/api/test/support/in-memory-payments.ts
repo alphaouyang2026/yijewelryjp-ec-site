@@ -147,10 +147,10 @@ export function createInMemoryPayments(): InMemoryPayments {
       const behaviour = refundBehaviours.shift() ?? 'succeeds';
       if (behaviour === 'is_down') return 'processing';
       const left = amountPaid(paid.request) - refunded(paid);
-      if (behaviour === 'refuses' || left <= 0) return refundInFullOf(paid.refunds, total.yen) ?? 'failed';
+      if (behaviour === 'refuses' || left <= 0) return refundInFullOf(paid.refunds, total.yen) ?? 'refused';
       paid.refunds.push({ id: refundId(), amount: left, status: behaviour === 'pends' ? 'pending' : 'succeeded', orderId });
       if (behaviour === 'times_out') return 'processing';
-      return refundInFullOf(paid.refunds, total.yen) ?? 'failed';
+      return refundInFullOf(paid.refunds, total.yen) ?? 'refused';
     },
     async refundState({ checkoutSessionId }) {
       if (failNext.refundState) {

@@ -70,12 +70,12 @@ export function stripePayments(secretKey: string, webhookSecret: string): Paymen
       } catch (error) {
         if (isMisconfigured(error)) throw error;
         // Refused, the request made nothing; but another may have refunded meanwhile.
-        if (isRefusal(error)) return refundInFullOf(await refundsOf(stripe, paymentIntent), total) ?? 'failed';
+        if (isRefusal(error)) return refundInFullOf(await refundsOf(stripe, paymentIntent), total) ?? 'refused';
         // The answer was lost, or Stripe failed: the refund may or may not exist; the next attempt reads it.
         console.warn('A refund may or may not have been made', { orderId, error });
         return 'processing';
       }
-      return refundInFullOf([...refunds, refund], total) ?? 'failed';
+      return refundInFullOf([...refunds, refund], total) ?? 'refused';
     },
 
     async refundState({ checkoutSessionId }) {

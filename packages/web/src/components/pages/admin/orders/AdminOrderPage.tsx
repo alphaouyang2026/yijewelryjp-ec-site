@@ -114,7 +114,7 @@ export function AdminOrderPage() {
           refundFailuresResolved: detail.refundFailuresResolved,
         }}
         staleText={detail.stale}
-        problemText={{ processing: detail.cancelProcessing, refundFailed: detail.refundFailed }}
+        problemText={{ processing: detail.cancelProcessing, refundRefused: detail.refundRefused }}
         onReload={reload}
       />
       <DetailList

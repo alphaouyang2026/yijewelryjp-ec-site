@@ -21,7 +21,7 @@ type CancelOrder = (command: {
   | { outcome: 'not_found' }
   | { outcome: 'stale' }
   | { outcome: 'invalid_status_transition' }
-  | { outcome: 'refund_failed' }
+  | { outcome: 'refund_refused' }
 >;
 ```
 
@@ -30,7 +30,7 @@ type CancelOrder = (command: {
 | `POST /api/admin/orders/:orderNumber/cancellation?locale=…` | 店主确认后提交 `{ version }`。继续取消时使用刷新后的版本，订单上已有的取消标记沿用。沿用店主会话和 CSRF 校验。 |
 | `cancelled` → HTTP 200 | 取消和退库已经提交。未退回库存的行和通知状态单独展示。 |
 | `processing` → HTTP 202 | 退款处理中、退款结果不明，或本地提交尚未确认。页面显示处理中并保留“继续取消”。成功提示根据 `outcome` 判断。 |
-| 拒绝或失败 | 不存在返回 404。版本过期或状态不允许返回 409。应用层 `stale` 由路由映射为 `stale_version`。确定的退款失败返回 502 和 `refund_failed`。 |
+| 拒绝或失败 | 不存在返回 404。版本过期或状态不允许返回 409。应用层 `stale` 由路由映射为 `stale_version`。Stripe 当场拒绝退款返回 502 和 `refund_refused`（和后来失败的退款失败不是一回事）。 |
 | `POST /api/admin/orders/:orderNumber/cancellation-notice?locale=…` | 已取消订单的通知重发入口。根据发送结果显示提示。退款和退库已完成。 |
 | `POST /api/admin/orders/:orderNumber/refund-failures/resolution?locale=…` | 店主处理退款失败后提交 `{ version }`，所有未处理的失败记录写入处理时间。不存在返回 404，版本过期返回 409 `stale_version`。没有未处理的记录时什么都不改，返回 200。 |
 
@@ -40,7 +40,7 @@ type CancelOrder = (command: {
 2. **核对 Stripe，需要时才退款。** 调用 `Payments.refundInFull`，规则见下一节。结果有三种：
    - `fully_refunded`：进入第 3 步。
    - `processing`：退款处理中或结果不明。保留取消标记，返回 `processing`。
-   - `failed`：Stripe 明确拒绝，而且没有成功或处理中的退款。以订单版本为条件移除取消标记，订单仍为 `paid`，库存保持原值，返回 `refund_failed`。移除时版本冲突就重读再试，仍未能确认移除时返回 `processing`。
+   - `refused`：Stripe 明确拒绝，而且没有成功或处理中的退款。以订单版本为条件移除取消标记，订单仍为 `paid`，库存保持原值，返回 `refund_refused`。移除时版本冲突就重读再试，仍未能确认移除时返回 `processing`。
 3. **确认全额退款后提交本地事务。** 在同一个请求内重新读取订单和相关商品，在一个 Unit of Work 中：
    - 订单改为 `cancelled`；
    - 用 `recordRefund` 把累计退款金额记为订单合计（取较大值，ADR 0011）；
@@ -54,7 +54,7 @@ type CancelOrder = (command: {
 
 ## Payments 与退款核对
 
-`refundInFull({ checkoutSessionId, orderId, total })` 返回 `fully_refunded`、`processing` 或 `failed`。Stripe ID 解析、退款查询和错误分类集中在 adapter。Adapter 通过 Checkout Session 找到原付款，核对币种，然后每次都按下面的顺序处理：
+`refundInFull({ checkoutSessionId, orderId, total })` 返回 `fully_refunded`、`processing` 或 `refused`。Stripe ID 解析、退款查询和错误分类集中在 adapter。Adapter 通过 Checkout Session 找到原付款，核对币种，然后每次都按下面的顺序处理：
 
 1. 按付款列出已有的退款。
 2. 状态为 `succeeded` 的退款合计已达到订单合计：返回 `fully_refunded`，不再创建退款。
@@ -154,8 +154,8 @@ ADR 0011 取较大值，前提是金额只增不减。退款失败后这个前�
 | 订单应用与持久化 | 新增 `ordering/application/cancel-order.ts`，扩展订单领域模型（`CancellationOperation`、`refundFailures`、`recordRefundState`）、订单仓储、后台路由与视图。发货用例拒绝带取消标记的订单。新增标记退款失败已处理的用例。后台订单列表的摘要增加“有未处理的退款失败”，默认列表包含这些订单。 |
 | 付款事件 | [付款事件处理](../../packages/api/src/ordering/application/payment-events.ts)增加 `refund_failed`。有失败记录的订单，`payment_refunded` 改为读取 `refundState`。发送店主的退款失败通知。 |
 | 商品目录 | 商品应用层新增退回已售数量的操作：在库数加回，锁定数保持原值，写入以商品版本为条件，返回找不到商品或 SKU 的行。商品编辑规则不变。 |
-| Payments | 新增 `refundInFull` 和 `refundState`，`verifyEvent` 转换 `refund.failed`。扩展 interface 及三个实现，包括 [Stripe adapter](../../packages/api/src/ordering/infrastructure/stripe-payments.ts)、[测试 adapter](../../packages/api/test/support/in-memory-payments.ts) 和 [本地开发 adapter](../../packages/api/src/ordering/infrastructure/dev-payments.ts)。本地替身没有真实付款，`refundInFull` 返回 `failed`。 |
-| 后台和邮件 | 订单页展示确认、处理中、退款金额、退款失败、未退回库存的行与邮件重发，以及退款失败记录和“标记为已处理”。订单列表显示“退款失败”标记。扩展后台共用的 [useAdminChanges](../../packages/web/src/adminChanges.ts#L50)，或为取消单独处理响应：现在所有 2xx 都显示成功，202 要显示处理中，502 `refund_failed` 要显示退款失败。增加日、中、英文案、按下单语言发送的取消与退款邮件，以及日文的店主退款失败通知。 |
+| Payments | 新增 `refundInFull` 和 `refundState`，`verifyEvent` 转换 `refund.failed`。扩展 interface 及三个实现，包括 [Stripe adapter](../../packages/api/src/ordering/infrastructure/stripe-payments.ts)、[测试 adapter](../../packages/api/test/support/in-memory-payments.ts) 和 [本地开发 adapter](../../packages/api/src/ordering/infrastructure/dev-payments.ts)。本地替身没有真实付款，`refundInFull` 返回 `refused`。 |
+| 后台和邮件 | 订单页展示确认、处理中、退款金额、退款失败、未退回库存的行与邮件重发，以及退款失败记录和“标记为已处理”。订单列表显示“退款失败”标记。扩展后台共用的 [useAdminChanges](../../packages/web/src/adminChanges.ts#L50)，或为取消单独处理响应：现在所有 2xx 都显示成功，202 要显示处理中，502 `refund_refused` 要显示 Stripe 拒绝了退款。增加日、中、英文案、按下单语言发送的取消与退款邮件，以及日文的店主退款失败通知。 |
 | 文档与部署 | 新增 ADR 0012，更新 ADR 0011 的已知限制。Stripe 的 webhook 端点加上 `refund.failed`（staging 和 production），README 的部署说明和本地 `stripe listen --events` 同步更新。 |
 
 HTTP 集成测试覆盖取消与发货竞争、退款失败、`pending`、已有部分退款、重复请求、规格缺失时跳过退库、退款通知与取消提交的版本冲突及通知重发。退款后来失败另外覆盖：

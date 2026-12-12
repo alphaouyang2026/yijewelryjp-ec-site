@@ -60,9 +60,9 @@ export type PaymentEvent =
  * How refunding an order's payment in full stands: refunded in full (every
  * refund that makes it up succeeded), still processing (a refund is pending
  * or waits on the customer, or the service's answer was lost, so it is not
- * known yet), or failed (the service refused, and no refund is under way).
+ * known yet), or refused (the service refused it, and no refund is under way).
  */
-export type RefundInFull = 'fully_refunded' | 'processing' | 'failed';
+export type RefundInFull = 'fully_refunded' | 'processing' | 'refused';
 
 /**
  * The payment service (Stripe), which the store cannot control: production

@@ -31,7 +31,7 @@ export function AdminChangeNotice<Done extends string>({
     stale: staleText,
     invalidTransition: text.productActions.invalidTransition,
     processing: text.forms.processing,
-    refundFailed: text.forms.failed,
+    refundRefused: text.forms.failed,
     ...problemText,
   };
   const conflict = notice.text === 'stale' || notice.text === 'invalidTransition';

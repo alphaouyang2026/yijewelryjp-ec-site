@@ -327,7 +327,7 @@ test('the payment service refuses the refund: the page says so, and the order st
   server.use(
     mockApi.adminSession(ownerSession),
     mockApi.adminOrder(paidOrder),
-    mockApi.adminCancelOrder({ status: 502, body: { error: 'refund_failed' } }),
+    mockApi.adminCancelOrder({ status: 502, body: { error: 'refund_refused' } }),
   );
   const user = userEvent.setup();
   renderRoute('/admin/orders/20261101100000-7KQ3');

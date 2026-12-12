@@ -22,7 +22,7 @@ export function devPayments(): Payments {
       return 'expired';
     },
     async refundInFull() {
-      return 'failed';
+      return 'refused';
     },
     async refundState() {
       return { refunded: yen(0), failed: [] };

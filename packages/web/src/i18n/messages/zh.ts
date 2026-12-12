@@ -276,7 +276,7 @@ export const zh: Messages = {
       continueCancel: '继续取消',
       cancelled: '已取消订单并全额退款。',
       cancelProcessing: '退款正在处理中。请稍后点击“继续取消”。',
-      refundFailed: 'Stripe 未接受退款，订单没有取消，仍为已付款。',
+      refundRefused: 'Stripe 未接受退款，订单没有取消，仍为已付款。',
       cancellationNoticeSent: '已发送取消通知邮件。',
       cancellationNoticeUnsent: '未能向顾客发送取消通知邮件。',
       sendCancellationNotice: '发送取消通知邮件',

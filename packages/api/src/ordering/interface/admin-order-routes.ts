@@ -122,8 +122,8 @@ export function adminOrderRoutes(useCases: {
             return c.json({ error: 'stale_version' } as const, 409);
           case 'invalid_status_transition':
             return c.json({ error: 'invalid_status_transition' } as const, 409);
-          case 'refund_failed':
-            return c.json({ error: 'refund_failed' } as const, 502);
+          case 'refund_refused':
+            return c.json({ error: 'refund_refused' } as const, 502);
         }
       })
       // Sends again a cancellation notice that could not be sent; the answer is the order.

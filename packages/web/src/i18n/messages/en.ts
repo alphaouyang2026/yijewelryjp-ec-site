@@ -280,7 +280,7 @@ export const en: Messages = {
       continueCancel: 'Continue cancelling',
       cancelled: 'The order is cancelled and refunded in full.',
       cancelProcessing: 'The refund is processing. Press “Continue cancelling” again in a while.',
-      refundFailed: 'Stripe did not accept the refund, so the order was not cancelled. It is still paid.',
+      refundRefused: 'Stripe did not accept the refund, so the order was not cancelled. It is still paid.',
       cancellationNoticeSent: 'The cancellation email was sent.',
       cancellationNoticeUnsent: 'The cancellation email could not be sent to the customer.',
       sendCancellationNotice: 'Send the cancellation email',

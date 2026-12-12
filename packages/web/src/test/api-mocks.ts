@@ -54,7 +54,7 @@ export type AdminChangeReply<Changed extends Record<string, unknown>> =
   | { status: 200 | 201 | 202; body: Changed }
   | { status: 400; body: InvalidInput }
   | { status: 409; body: StaleVersion | { error: 'invalid_status_transition' } }
-  | { status: 502; body: { error: 'refund_failed' } };
+  | { status: 502; body: { error: 'refund_refused' } };
 
 const reply = <Changed extends Record<string, unknown>>({ status, body }: AdminChangeReply<Changed>) => HttpResponse.json(body, { status });
 

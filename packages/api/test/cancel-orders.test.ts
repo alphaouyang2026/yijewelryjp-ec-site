@@ -309,7 +309,7 @@ describe('a cancellation whose refund is not confirmed at once', () => {
     expect(session.refunds).toHaveLength(1);
   });
 
-  test('the payment service refuses the refund: 502 refund_failed; the order stays paid, and can ship', async () => {
+  test('the payment service refuses the refund: 502 refund_refused; the order stays paid, and can ship', async () => {
     const { order, session } = await paidOrder();
     const owner = await api.owner();
     api.payments.nextRefunds('refuses');
@@ -317,7 +317,7 @@ describe('a cancellation whose refund is not confirmed at once', () => {
     const res = await cancel(owner, order, (await adminOrder(owner, order)).version);
 
     expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({ error: 'refund_failed' });
+    expect(await res.json()).toEqual({ error: 'refund_refused' });
     expect(await adminOrder(owner, order)).toMatchObject({ status: 'paid', cancelling: false, refundedYen: 0 });
     expect(session.refunds).toEqual([]);
     expect((await ship(owner, order, (await adminOrder(owner, order)).version)).status).toBe(200);
