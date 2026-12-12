@@ -156,7 +156,7 @@ ADR 0011 取较大值，前提是金额只增不减。退款失败后这个前�
 | 付款事件 | [付款事件处理](../../packages/api/src/ordering/application/payment-events.ts)增加 `refund_failed`。有失败记录的订单，`payment_refunded` 改为读取 `refundState`。发送店主的退款失败通知。 |
 | 商品目录 | 商品应用层新增退回已售数量的操作：在库数加回，锁定数保持原值，写入以商品版本为条件，返回找不到商品或 SKU 的行。商品编辑规则不变。 |
 | Payments | 新增 `refundInFull` 和 `refundState`，`verifyEvent` 转换 `refund.failed`。扩展 interface 及三个实现，包括 [Stripe adapter](../../packages/api/src/ordering/infrastructure/stripe-payments.ts)、[测试 adapter](../../packages/api/test/support/in-memory-payments.ts) 和 [本地开发 adapter](../../packages/api/src/ordering/infrastructure/dev-payments.ts)。本地替身没有真实付款，`refundInFull` 返回 `refused`。 |
-| 后台和邮件 | 订单页展示确认、处理中、退款金额、退款失败、未退回库存的行与邮件重发，以及退款失败记录和“标记为已处理”。订单列表显示“退款失败”标记。扩展后台共用的 [useAdminChanges](../../packages/web/src/adminChanges.ts#L50)，或为取消单独处理响应：现在所有 2xx 都显示成功，202 要显示处理中，502 `refund_refused` 要显示 Stripe 拒绝了退款。增加日、中、英文案、按下单语言发送的取消与退款邮件，以及日文的店主退款失败通知。 |
+| 后台和邮件 | 订单页展示确认、处理中、Stripe 拒绝退款、退款金额、未退回库存的行与邮件重发，以及退款失败记录和“标记为已处理”。订单列表显示“退款失败”标记。扩展后台共用的 [useAdminChanges](../../packages/web/src/adminChanges.ts#L50)，或为取消单独处理响应：现在所有 2xx 都显示成功，202 要显示处理中，502 `refund_refused` 要显示 Stripe 拒绝了退款。增加日、中、英文案、按下单语言发送的取消与退款邮件，以及日文的店主退款失败通知。 |
 | 文档与部署 | 新增 ADR 0012，更新 ADR 0011 的已知限制。Stripe 的 webhook 端点加上 `refund.failed`（staging 和 production），README 的部署说明和本地 `stripe listen --events` 同步更新。 |
 
 HTTP 集成测试覆盖取消与发货竞争、Stripe 拒绝退款、`pending`、已有部分退款、重复请求、规格缺失时跳过退库、退款通知与取消提交的版本冲突及通知重发。退款后来失败另外覆盖：

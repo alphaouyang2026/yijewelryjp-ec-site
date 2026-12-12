@@ -369,8 +369,8 @@ stateDiagram-v2
     [*] --> Recorded: 读取 Stripe 退款列表时发现 failed 的退款
     Recorded --> Recorded: 通知发送失败，等 Stripe 重投
     Recorded --> Notified: 通知发送成功，或没有设置通知地址
-    Recorded --> Resolved: 店主标记为已处理（订单不在取消中），或继续取消后取消提交
-    Notified --> Resolved: 店主标记为已处理（订单不在取消中），或继续取消后取消提交
+    Recorded --> Resolved: 店主标记为已处理（订单不在取消中），或取消提交时
+    Notified --> Resolved: 店主标记为已处理（订单不在取消中），或取消提交时
     Resolved --> [*]
 ```
 
