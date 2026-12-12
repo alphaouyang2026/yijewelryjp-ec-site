@@ -32,7 +32,7 @@ type CancelOrder = (command: {
 | `processing` → HTTP 202 | 退款处理中、退款结果不明，或本地提交尚未确认。页面显示处理中并保留“继续取消”。成功提示根据 `outcome` 判断。 |
 | 拒绝或失败 | 不存在返回 404。版本过期或状态不允许返回 409。应用层 `stale` 由路由映射为 `stale_version`。Stripe 当场拒绝退款返回 502 和 `refund_refused`（和后来失败的退款失败不是一回事）。 |
 | `POST /api/admin/orders/:orderNumber/cancellation-notice?locale=…` | 已取消订单的通知重发入口。根据发送结果显示提示。退款和退库已完成。 |
-| `POST /api/admin/orders/:orderNumber/refund-failures/resolution?locale=…` | 店主处理退款失败后提交 `{ version }`，所有未处理的失败记录写入处理时间。不存在返回 404，版本过期返回 409 `stale_version`。没有未处理的记录时什么都不改，返回 200。 |
+| `POST /api/admin/orders/:orderNumber/refund-failures/resolution?locale=…` | 店主处理退款失败后提交 `{ version }`，所有未处理的失败记录写入处理时间。不存在返回 404，版本过期返回 409 `stale_version`，取消中的订单返回 409 `invalid_status_transition`（继续取消，取消提交时自动处理，见第 6 节）。没有未处理的记录时什么都不改，返回 200。 |
 
 ## 取消流程
 
@@ -45,7 +45,8 @@ type CancelOrder = (command: {
    - 订单改为 `cancelled`；
    - 用 `recordRefund` 把累计退款金额记为订单合计（取较大值，ADR 0011）；
    - 把订单数量加回在库数，锁定数保持原值；
-   - 订单行的商品或 SKU 已不存在时，跳过这一行的退库，写进取消记录的未退回库存的行。
+   - 订单行的商品或 SKU 已不存在时，跳过这一行的退库，写进取消记录的未退回库存的行；
+   - 订单上未处理的退款失败记录写入处理时间：成功的退款已达到合计，失败的金额已由新的退款补上（第 6 节）。已处理的记录保持原来的处理时间。
 
    订单和商品的写入都以版本为条件。遇到版本冲突时有限次重读并重试，例如 `charge.refunded` 刚更新了订单，或店主刚编辑了商品。重读发现订单已是 `cancelled`，说明另一个请求已经提交，直接返回 `cancelled`。重读发现订单上新增了退款失败记录，不提交，返回 `processing`，页面显示退款失败。提交结果未知时重读订单判断是否已提交。重试耗尽且结果仍未明时返回 `processing`。
 4. **提交后发通知。** 使用 `sentEmails` 记录 `cancellation_notice`。发送失败时显示“通知未发送”，店主可重发。发送成功但写入记录失败时可能重发，沿用现有的至少一次模式。
@@ -158,11 +159,11 @@ ADR 0011 取较大值，前提是金额只增不减。退款失败后这个前�
 | 后台和邮件 | 订单页展示确认、处理中、退款金额、退款失败、未退回库存的行与邮件重发，以及退款失败记录和“标记为已处理”。订单列表显示“退款失败”标记。扩展后台共用的 [useAdminChanges](../../packages/web/src/adminChanges.ts#L50)，或为取消单独处理响应：现在所有 2xx 都显示成功，202 要显示处理中，502 `refund_refused` 要显示 Stripe 拒绝了退款。增加日、中、英文案、按下单语言发送的取消与退款邮件，以及日文的店主退款失败通知。 |
 | 文档与部署 | 新增 ADR 0012，更新 ADR 0011 的已知限制。Stripe 的 webhook 端点加上 `refund.failed`（staging 和 production），README 的部署说明和本地 `stripe listen --events` 同步更新。 |
 
-HTTP 集成测试覆盖取消与发货竞争、退款失败、`pending`、已有部分退款、重复请求、规格缺失时跳过退库、退款通知与取消提交的版本冲突及通知重发。退款后来失败另外覆盖：
+HTTP 集成测试覆盖取消与发货竞争、Stripe 拒绝退款、`pending`、已有部分退款、重复请求、规格缺失时跳过退库、退款通知与取消提交的版本冲突及通知重发。退款后来失败另外覆盖：
 - 退款 metadata 带订单号，和不带订单号时读取 Charge 找到订单（Stripe adapter 测试，用 `Stripe.createFetchHttpClient` 换掉 HTTP 层）；
 - `refund.failed` 重复投递只记录一次；
 - 有失败记录后，迟到的旧 `charge.refunded` 不会把金额改回去；
-- 取消提交前失败，继续取消创建新的退款，取消提交时把失败记录标记为已处理；
+- 取消提交前失败，继续取消创建新的退款，取消提交时把失败记录标记为已处理，之前已处理的记录保持原来的处理时间；
 - 取消提交前失败时，店主通知叫店主继续取消、不要用其他方式退款，失败记录不能手动标记为已处理；
 - 取消事务重读时发现新的失败记录，返回 `processing`；
 - 取消提交后失败，订单保持 `cancelled`，库存不变；
@@ -174,4 +175,4 @@ HTTP 集成测试覆盖取消与发货竞争、退款失败、`pending`、已有
 - **退款已生效但调用超时或返回 500。** 测试 Payments adapter 先返回 `processing`，再返回 `fully_refunded`，验证继续取消只提交一次取消与退库。
 - **Payments 明确成功但本地事务失败。** 通过已有的 `AppDeps.startUnitOfWork` 注入故障：[useTestApi](../../packages/api/test/support/test-api.ts) 提供 `failNextCommits`，让测试控制接下来的 `commit()`（提交前失败、提交后回答丢失，或在提交前投递一个付款事件）。[addWrite](../../packages/api/src/platform/dynamodb-unit-of-work.ts#L40) 检查 `unit instanceof DynamoDbUnitOfWork`，不能用新对象包装事务，所以只在真实的实例上替换 `commit()`。分别覆盖提交前失败和提交结果未知，检查订单版本、库存和重复的继续取消。[AppDeps](../../packages/api/src/app.ts#L73)
 
-前端测试检查取消前确认、退款失败和处理中反馈、刷新后的继续操作、已退款金额、未退回库存的行、通知重发、退款失败记录的显示与标记为已处理、订单列表的“退款失败”标记。Stripe adapter 的核对顺序、不带金额的退款、`pending` 的约定和退款失败的事件另用测试模式验证。
+前端测试检查取消前确认、Stripe 拒绝退款和处理中的反馈、刷新后的继续操作、已退款金额、未退回库存的行、通知重发、退款失败记录的显示与标记为已处理、订单列表的“退款失败”标记。Stripe adapter 的核对顺序、不带金额的退款、`pending` 的约定和退款失败的事件另用测试模式验证（ADR 0012 的检查项）；`refund.failed` 找订单的逻辑另有 adapter 测试。

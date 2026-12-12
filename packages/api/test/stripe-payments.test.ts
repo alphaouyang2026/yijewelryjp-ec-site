@@ -2,13 +2,13 @@ import Stripe from 'stripe';
 import { describe, expect, test } from 'vitest';
 import { stripePayments } from '../src/ordering/infrastructure/stripe-payments';
 
-/**
- * The Stripe adapter, with Stripe's API stood in for by a fetch that answers
- * from `charges` (by charge ID) and records what was asked. Events are signed
- * with the webhook secret, as Stripe signs them.
- */
+/** The webhook endpoint's signing secret, which Stripe signs the events with. */
 const WEBHOOK_SECRET = 'whsec_test';
 
+/**
+ * The Stripe adapter, with Stripe's API stood in for by a fetch that answers
+ * from `charges` (by charge ID) and records what was asked (`requests`).
+ */
 function stripeStandIn(charges: Record<string, { metadata: Record<string, string> }> = {}) {
   const requests: string[] = [];
   const fetchFn: typeof fetch = async (input, init) => {
@@ -24,8 +24,8 @@ function stripeStandIn(charges: Record<string, { metadata: Record<string, string
   return { payments, requests };
 }
 
-/** A `refund.failed` event for refund `re_1` of charge `ch_1`, its metadata `metadata`, signed. */
-async function refundFailed(metadata: Record<string, string>) {
+/** A `refund.failed` event for refund `re_1` of charge `ch_1`, its metadata `metadata`: its body and headers, signed. */
+async function signedRefundFailedEvent(metadata: Record<string, string>) {
   const payload = JSON.stringify({
     id: 'evt_refund_failed',
     object: 'event',
@@ -53,7 +53,7 @@ async function refundFailed(metadata: Record<string, string>) {
 describe('Stripe reports a refund failed: the adapter finds its order', () => {
   test("a refund the store made: by the refund's metadata, without asking Stripe", async () => {
     const { payments, requests } = stripeStandIn();
-    const { payload, headers } = await refundFailed({ orderId: '20261101100000-ABCD' });
+    const { payload, headers } = await signedRefundFailedEvent({ orderId: '20261101100000-ABCD' });
 
     expect(await payments.verifyEvent(payload, headers)).toEqual({
       type: 'refund_failed',
@@ -65,7 +65,7 @@ describe('Stripe reports a refund failed: the adapter finds its order', () => {
 
   test("a refund the owner made on Stripe's dashboard (no metadata): by its charge's metadata", async () => {
     const { payments, requests } = stripeStandIn({ ch_1: { metadata: { orderId: '20261101100000-ABCD' } } });
-    const { payload, headers } = await refundFailed({});
+    const { payload, headers } = await signedRefundFailedEvent({});
 
     expect(await payments.verifyEvent(payload, headers)).toEqual({
       type: 'refund_failed',
@@ -77,14 +77,14 @@ describe('Stripe reports a refund failed: the adapter finds its order', () => {
 
   test("neither the refund nor its charge names an order (not the store's payment): another event", async () => {
     const { payments } = stripeStandIn({ ch_1: { metadata: {} } });
-    const { payload, headers } = await refundFailed({});
+    const { payload, headers } = await signedRefundFailedEvent({});
 
     expect(await payments.verifyEvent(payload, headers)).toEqual({ type: 'other', id: 'evt_refund_failed' });
   });
 
   test('not signed with the webhook secret: invalid, and Stripe is not asked', async () => {
     const { payments, requests } = stripeStandIn({ ch_1: { metadata: { orderId: '20261101100000-ABCD' } } });
-    const { payload } = await refundFailed({});
+    const { payload } = await signedRefundFailedEvent({});
     const forged = await new Stripe('sk_test_standin').webhooks.generateTestHeaderStringAsync({
       payload,
       secret: 'whsec_someone_else',

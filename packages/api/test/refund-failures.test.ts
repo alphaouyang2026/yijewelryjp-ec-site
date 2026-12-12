@@ -4,6 +4,36 @@ import { TEST_OWNER_NOTIFICATION_EMAIL, useTestApi } from './support/test-api';
 
 type Owner = Awaited<ReturnType<Api['owner']>>;
 
+async function adminOrder(owner: Owner, orderNumber: string) {
+  const res = await owner.client.api.admin.orders[':orderNumber'].$get({
+    param: { orderNumber },
+    query: { locale: 'ja' },
+  });
+  assert(res.status === 200);
+  return res.json();
+}
+
+function cancel(owner: Owner, orderNumber: string, version: number) {
+  return owner.client.api.admin.orders[':orderNumber'].cancellation.$post(
+    { param: { orderNumber }, query: { locale: 'ja' }, json: { version } },
+    { headers: owner.headers },
+  );
+}
+
+function resolve(owner: Owner, orderNumber: string, version: number) {
+  return owner.client.api.admin.orders[':orderNumber']['refund-failures'].resolution.$post(
+    { param: { orderNumber }, query: { locale: 'ja' }, json: { version } },
+    { headers: owner.headers },
+  );
+}
+
+/** The refund failure notices the owner got (not, say, the new order notices). */
+function refundFailureNotices(api: Api) {
+  return api.mailer.outbox.filter(
+    (email) => email.to === TEST_OWNER_NOTIFICATION_EMAIL && email.subject.startsWith('【返金失敗】'),
+  );
+}
+
 describe('a refund that fails later', () => {
   const api = useTestApi();
 
@@ -21,29 +51,6 @@ describe('a refund that fails later', () => {
     return checkout;
   }
 
-  async function adminOrder(owner: Owner, orderNumber: string) {
-    const res = await owner.client.api.admin.orders[':orderNumber'].$get({
-      param: { orderNumber },
-      query: { locale: 'ja' },
-    });
-    assert(res.status === 200);
-    return res.json();
-  }
-
-  function cancel(owner: Owner, orderNumber: string, version: number) {
-    return owner.client.api.admin.orders[':orderNumber'].cancellation.$post(
-      { param: { orderNumber }, query: { locale: 'ja' }, json: { version } },
-      { headers: owner.headers },
-    );
-  }
-
-  function resolve(owner: Owner, orderNumber: string, version: number) {
-    return owner.client.api.admin.orders[':orderNumber']['refund-failures'].resolution.$post(
-      { param: { orderNumber }, query: { locale: 'ja' }, json: { version } },
-      { headers: owner.headers },
-    );
-  }
-
   /** A paid order the owner cancelled, refunded in full: its order number and checkout session. */
   async function cancelledOrder(owner: Owner) {
     const checkout = await paidOrder();
@@ -51,8 +58,6 @@ describe('a refund that fails later', () => {
     expect(res.status).toBe(200);
     return checkout;
   }
-
-  const ownerNotices = () => api.mailer.outbox.filter((email) => email.to === TEST_OWNER_NOTIFICATION_EMAIL);
 
   test('a cancelled order records the failure and refunds less; it stays cancelled, its stock as it is', async () => {
     const owner = await api.owner();
@@ -82,11 +87,10 @@ describe('a refund that fails later', () => {
   test('the owner is told in Japanese: the order, the amount, why, how to reach the customer, and what to do', async () => {
     const owner = await api.owner();
     const { order, session } = await cancelledOrder(owner);
-    const noticesBefore = ownerNotices().length;
 
     await deliver(api, api.payments.failRefund(session.id, { reason: 'expired_or_canceled_card' }));
 
-    const notices = ownerNotices().slice(noticesBefore);
+    const notices = refundFailureNotices(api);
     expect(notices.map((email) => email.subject)).toEqual([`【返金失敗】ご注文番号 ${order}（¥9,800）`]);
     for (const part of [
       `ご注文番号：${order}`,
@@ -104,12 +108,11 @@ describe('a refund that fails later', () => {
     const owner = await api.owner();
     const { order, session } = await cancelledOrder(owner);
     const failed = api.payments.failRefund(session.id);
-    const noticesBefore = ownerNotices().length;
 
     for (const event of [failed, failed]) expect((await deliver(api, event)).status).toBe(200);
 
     expect((await adminOrder(owner, order)).refundFailures).toHaveLength(1);
-    expect(ownerNotices().length - noticesBefore).toBe(1);
+    expect(refundFailureNotices(api)).toHaveLength(1);
   });
 
   test('a late report of the refund, from before it failed, does not bring the refunded amount back', async () => {
@@ -161,7 +164,6 @@ describe('a refund that fails later', () => {
     const owner = await api.owner();
     const { order, session } = await cancelledOrder(owner);
     const failed = api.payments.failRefund(session.id);
-    const noticesBefore = ownerNotices().length;
     api.mailer.failNextSend({ to: TEST_OWNER_NOTIFICATION_EMAIL });
 
     const first = await deliver(api, failed);
@@ -170,7 +172,7 @@ describe('a refund that fails later', () => {
     expect(first.status).toBe(503);
     expect(again.status).toBe(200);
     expect((await adminOrder(owner, order)).refundFailures).toHaveLength(1);
-    expect(ownerNotices().length - noticesBefore).toBe(1);
+    expect(refundFailureNotices(api)).toHaveLength(1);
   });
 
   test('the payment service cannot tell the refunds: nothing is recorded, and the event is delivered again', async () => {
@@ -257,6 +259,29 @@ describe('a refund that fails later', () => {
     expect(await adminOrder(owner, order)).toEqual(before);
     expect(missing.status).toBe(404);
   });
+
+  test('cancelling resolves the failures left, and keeps when the owner resolved the ones before', async () => {
+    const owner = await api.owner();
+    const { order, session } = await paidOrder();
+    await deliver(api, api.payments.refundOnDashboard(session.id, 3_000));
+    await deliver(api, api.payments.failRefund(session.id, { refundId: session.refunds[0]?.id }));
+    api.clock.set(new Date('2026-11-10T10:00:00+09:00'));
+    await resolve(owner, order, (await adminOrder(owner, order)).version);
+    await deliver(api, api.payments.refundOnDashboard(session.id, 2_000));
+    await deliver(api, api.payments.failRefund(session.id, { refundId: session.refunds[1]?.id }));
+    api.clock.set(new Date('2026-11-10T11:00:00+09:00'));
+
+    const res = await cancel(owner, order, (await adminOrder(owner, order)).version);
+
+    expect(res.status).toBe(200);
+    expect(await adminOrder(owner, order)).toMatchObject({
+      status: 'cancelled',
+      refundFailures: [
+        { amountYen: 3_000, resolvedAt: '2026-11-10T01:00:00.000Z' },
+        { amountYen: 2_000, resolvedAt: '2026-11-10T02:00:00.000Z' },
+      ],
+    });
+  });
 });
 
 describe('a refund that fails while the order is being cancelled', () => {
@@ -268,29 +293,6 @@ describe('a refund that fails while the order is being cancelled', () => {
     ]);
   });
 
-  async function adminOrder(owner: Owner, orderNumber: string) {
-    const res = await owner.client.api.admin.orders[':orderNumber'].$get({
-      param: { orderNumber },
-      query: { locale: 'ja' },
-    });
-    assert(res.status === 200);
-    return res.json();
-  }
-
-  function cancel(owner: Owner, orderNumber: string, version: number) {
-    return owner.client.api.admin.orders[':orderNumber'].cancellation.$post(
-      { param: { orderNumber }, query: { locale: 'ja' }, json: { version } },
-      { headers: owner.headers },
-    );
-  }
-
-  function resolve(owner: Owner, orderNumber: string, version: number) {
-    return owner.client.api.admin.orders[':orderNumber']['refund-failures'].resolution.$post(
-      { param: { orderNumber }, query: { locale: 'ja' }, json: { version } },
-      { headers: owner.headers },
-    );
-  }
-
   /** A paid order the owner set out to cancel, whose refund was pending and then failed. */
   async function failedWhileCancelling() {
     const { order, session } = await checkedOut(api);
@@ -301,8 +303,6 @@ describe('a refund that fails while the order is being cancelled', () => {
     await deliver(api, api.payments.failRefund(session.id, { reason: 'insufficient_funds' }));
     return { order, session, owner };
   }
-
-  const refundFailureNotices = () => api.mailer.outbox.filter((email) => email.subject.startsWith('【返金失敗】'));
 
   test('a pending refund fails: the cancellation stays in progress; continuing refunds again, then cancels', async () => {
     const { order, session, owner } = await failedWhileCancelling();
@@ -320,7 +320,7 @@ describe('a refund that fails while the order is being cancelled', () => {
   test('the owner is told to deal with the cause and continue cancelling, not to refund the customer another way', async () => {
     const { order } = await failedWhileCancelling();
 
-    const notices = refundFailureNotices();
+    const notices = refundFailureNotices(api);
 
     expect(notices.map((email) => email.subject)).toEqual([`【返金失敗】ご注文番号 ${order}（¥9,800）`]);
     expect(notices[0]?.text).toContain('「キャンセルを続ける」');

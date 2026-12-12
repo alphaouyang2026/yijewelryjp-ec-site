@@ -236,8 +236,9 @@ export function startCancellation(order: Order, now: Date): Order | undefined {
 }
 
 /**
- * The order without its cancellation mark, once its refund failed: paid as
- * before, and it can ship again. Undefined unless its cancellation is in progress.
+ * The order without its cancellation mark, once the payment service refused
+ * its refund: paid as before, and it can ship again. Undefined unless its
+ * cancellation is in progress.
  */
 export function dropCancellation(order: Order): Order | undefined {
   return isCancelling(order) ? { ...order, cancellation: undefined } : undefined;

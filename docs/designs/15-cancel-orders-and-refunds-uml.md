@@ -163,7 +163,7 @@ sequenceDiagram
             end
             Cancel->>Stock: returnSoldStock(Tx, order.lines)
             Stock-->>Cancel: 找不到商品或 SKU 的行
-            Cancel->>Orders: updateIn(Tx, Order 置为 cancelled，写退款金额与未退回的行)
+            Cancel->>Orders: updateIn(Tx, Order 置为 cancelled，写退款金额与未退回的行，未处理的退款失败写入处理时间)
             Cancel->>Tx: commit()，同时完成取消与退库
         end
         alt 提交成功或重读确认已提交
@@ -369,7 +369,7 @@ stateDiagram-v2
     [*] --> Recorded: 读取 Stripe 退款列表时发现 failed 的退款
     Recorded --> Recorded: 通知发送失败，等 Stripe 重投
     Recorded --> Notified: 通知发送成功，或没有设置通知地址
-    Recorded --> Resolved: 店主在订单页看到后标记为已处理
+    Recorded --> Resolved: 店主标记为已处理（订单不在取消中），或继续取消后取消提交
     Notified --> Resolved: 店主标记为已处理（订单不在取消中），或继续取消后取消提交
     Resolved --> [*]
 ```
@@ -383,15 +383,15 @@ stateDiagram-v2
     state "取消中：订单 paid，带取消标记" as InProgress
     state "已取消，通知待发送" as NoticePending
     state "已取消，通知已发送" as Completed
-    state "退款失败：标记已移除，订单仍为 paid" as Failed
+    state "Stripe 拒绝退款：标记已移除，订单仍为 paid" as Refused
 
     [*] --> InProgress: 以订单版本为条件写入取消标记
     InProgress --> InProgress: 退款处理中、结果不明或提交未确认，等店主继续
     InProgress --> NoticePending: 全额退款已确认，取消与退库事务提交
-    InProgress --> Failed: Stripe 明确拒绝，且没有成功或处理中的退款
+    InProgress --> Refused: Stripe 明确拒绝，且没有成功或处理中的退款
     NoticePending --> NoticePending: 发送失败，等店主重发
     NoticePending --> Completed: 发送成功并记录 sentEmails
-    Failed --> [*]
+    Refused --> [*]
     Completed --> [*]
 ```
 
