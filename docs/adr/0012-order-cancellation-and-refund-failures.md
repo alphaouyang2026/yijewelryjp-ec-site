@@ -57,9 +57,11 @@
   1. 不带金额时退的是剩余的全部金额；
   2. `pending` 的退款也占用剩余可退金额；
   3. 用测试卡 `4000000000005126` 退款，状态先是 `succeeded`，几分钟后变成 `failed` 并发送 `refund.failed`。
+  4. 在 Stripe 后台对测试卡 `4000000000005126` 的付款退款（退款 metadata 没有订单号），`refund.failed` 能通过 Charge 的 metadata 找到订单：订单记下退款失败，店主收到通知。
 
   第 2 条不成立时，两个“继续取消”同时发出请求可能多退。那时要改为先把退款金额和固定的幂等键存进取消标记，再另外处理 500 被缓存的问题。
 - **已知限制：** 取消提交前退款失败、而且无法再通过 Stripe 退款时（例如卡已注销），没有“用其他方式退款后取消订单”的操作，订单停在取消中，不能发货。
 - 本地开发的 Payments 没有真实付款，取消总是返回 Stripe 拒绝退款（502 `refund_refused`）。
+- adapter 找订单的三种情况（退款 metadata 带订单号、只有 Charge 带、都没有）由 [adapter 测试](../../packages/api/test/stripe-payments.test.ts) 覆盖：用 `Stripe.createFetchHttpClient` 换掉 Stripe 的 HTTP 层，事件用 webhook secret 签名。测试替身直接发出带订单号的事件，覆盖不到这段逻辑。
 - 已退款金额只反映 Stripe 上的退款，店主用银行转账等方式退的钱不记入。
 - 顾客不会因为退款失败自动收到邮件，由店主联系顾客。

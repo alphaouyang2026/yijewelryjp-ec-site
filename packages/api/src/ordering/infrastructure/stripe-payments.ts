@@ -23,10 +23,11 @@ const SHIPPING_NAMES: Record<Locale, { fee: string; free: string }> = {
  * Stripe copies onto the payment's charge, whose refunds' events report it.
  * Refunds the store makes carry the order number in their own metadata too.
  * Events come to the webhook signed with the webhook endpoint's signing
- * secret, `webhookSecret`.
+ * secret, `webhookSecret`. Requests go out through `httpClient` if given
+ * (tests stand in for Stripe's API with it), else Node's own.
  */
-export function stripePayments(secretKey: string, webhookSecret: string): Payments {
-  const stripe = new Stripe(secretKey);
+export function stripePayments(secretKey: string, webhookSecret: string, httpClient?: Stripe.HttpClient): Payments {
+  const stripe = new Stripe(secretKey, httpClient ? { httpClient } : undefined);
 
   return {
     async createCheckoutSession(request) {

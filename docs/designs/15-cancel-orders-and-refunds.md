@@ -159,7 +159,7 @@ ADR 0011 取较大值，前提是金额只增不减。退款失败后这个前�
 | 文档与部署 | 新增 ADR 0012，更新 ADR 0011 的已知限制。Stripe 的 webhook 端点加上 `refund.failed`（staging 和 production），README 的部署说明和本地 `stripe listen --events` 同步更新。 |
 
 HTTP 集成测试覆盖取消与发货竞争、退款失败、`pending`、已有部分退款、重复请求、规格缺失时跳过退库、退款通知与取消提交的版本冲突及通知重发。退款后来失败另外覆盖：
-- 退款 metadata 带订单号，和不带订单号时读取 Charge 找到订单；
+- 退款 metadata 带订单号，和不带订单号时读取 Charge 找到订单（Stripe adapter 测试，用 `Stripe.createFetchHttpClient` 换掉 HTTP 层）；
 - `refund.failed` 重复投递只记录一次；
 - 有失败记录后，迟到的旧 `charge.refunded` 不会把金额改回去；
 - 取消提交前失败，继续取消创建新的退款，取消提交时把失败记录标记为已处理；
