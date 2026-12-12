@@ -97,7 +97,8 @@ export function cancelOrder(deps: Deps): CancelOrder {
 
 /**
  * The payment is refunded in full: the order is cancelled and its stock
- * returned in one unit of work, read anew on a conflict. If another request
+ * returned in one unit of work, read anew on a conflict, resolving the
+ * refunds that failed before (this refund covered them). If another request
  * cancelled it meanwhile, so be it. A refund that failed since `seen` was
  * read stops it: refunded in full is no longer sure.
  */
@@ -120,7 +121,7 @@ async function cancelRefunded(
 
     const unit = deps.startUnitOfWork();
     const unreturned = await deps.returnSoldStock({ unit, quantities: latest.lines });
-    const cancelled = cancelledOrder(latest, unreturned);
+    const cancelled = cancelledOrder(latest, unreturned, deps.clock.now());
     if (!cancelled) throw new Error(`Order ${latest.id} could not be cancelled`);
     deps.orders.updateIn(unit, cancelled);
     const committed = await commit(unit, latest.id);

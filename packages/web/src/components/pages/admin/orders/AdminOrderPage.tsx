@@ -129,7 +129,12 @@ export function AdminOrderPage() {
         ]}
       />
       {order.refundFailures.length > 0 && (
-        <RefundFailureList failures={order.refundFailures} busy={changes.busy} onResolve={resolveRefundFailures} />
+        <RefundFailureList
+          failures={order.refundFailures}
+          cancelling={order.cancelling}
+          busy={changes.busy}
+          onResolve={resolveRefundFailures}
+        />
       )}
       {order.cancelling && (
         <Notice tone="problem">

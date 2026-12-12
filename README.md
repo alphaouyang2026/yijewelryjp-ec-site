@@ -239,11 +239,11 @@ Stripe 用 webhook 通知付款结果，API 校验签名后处理；顾客付款
 | `POST /api/admin/orders/:orderNumber/shipping-notice?locale=…` | 重新发送没能发出的发货通知；已经发出的不会再发。返回订单（文字用请求的语言），这次也没发出时 `shippingNoticeSent` 仍是 `false`，后台提示发送失败。未发货的订单 409 `invalid_status_transition` |
 | `POST /api/admin/orders/:orderNumber/cancellation?locale=…` | 取消订单并全额退款，或继续进行中的取消：`{ version }`。已取消时 200 和订单；退款还在处理中或结果不明时 202 和订单（`cancelling: true`，之后用同一个接口继续）；Stripe 拒绝退款时 502 `refund_failed`（订单仍是已付款）。只有已付款的订单可以取消，其他状态 409 `invalid_status_transition`；版本不对 409 `stale_version` |
 | `POST /api/admin/orders/:orderNumber/cancellation-notice?locale=…` | 重新发送没能发出的取消通知；已经发出的不会再发。未取消的订单 409 `invalid_status_transition` |
-| `POST /api/admin/orders/:orderNumber/refund-failures/resolution?locale=…` | 店主用其他方式退款后，把退款失败标记为已处理：`{ version }`。版本不对 409 `stale_version`；没有未处理的记录时什么都不改，返回 200 |
+| `POST /api/admin/orders/:orderNumber/refund-failures/resolution?locale=…` | 店主用其他方式退款后，把退款失败标记为已处理：`{ version }`。版本不对 409 `stale_version`；取消中的订单 409 `invalid_status_transition`（继续取消，取消完成时自动标为已处理）；没有未处理的记录时什么都不改，返回 200 |
 
 - **发货通知：** 标记发货后用顾客下单时的语言发送（日、中、英，HTML 和纯文本），内容有快递公司、运单号、各行和金额、收货地址、订单页链接，发出后记在订单的 `sentEmails` 里。邮件发送失败时订单照样是已发货，返回的订单 `shippingNoticeSent: false`，后台订单页提示并提供「発送通知メールを送信」按钮。
 - **取消与退款：** 取消先在订单上写取消标记（之后不能发货），再向 Stripe 退款：每次先列出这笔付款的退款，已退清就不再退，有处理中的退款就等，否则不带金额退剩余的全部（已有部分退款时只补退差额）。确认全额退款后，在一个事务里把订单改为已取消、已退款金额记为合计、卖出的数量加回在库数（锁定数不变），然后用下单时的语言发送取消通知。规格已被删除的行不退库，记在 `unreturnedLines` 里，店主在商品编辑里补录。取消通知发送失败时后台提示并提供重新发送的按钮。
-- **退款失败的处理：** 后台订单页列出每笔失败（金额、原因、记录时间）和该做的事（用其他方式退款），店主处理后点「対応済みにする」；订单列表在状态后标「返金失敗」。
+- **退款失败的处理：** 后台订单页列出每笔失败（金额、原因、记录时间）和该做的事：一般是用其他方式退款，处理后点「対応済みにする」；订单在取消中时是处理原因后点「キャンセルを続ける」，不要用其他方式退款（否则会退两次），取消完成时失败自动标为已处理。订单列表在状态后标「返金失敗」。
 - **后台页面：** `/admin/orders` 列出订单（订单号、下单时间、收货人、件数、合计、状态），可以按状态筛选；`/admin/orders/:orderNumber` 显示一个订单的全部内容，已付款的订单下方是发货表单和「キャンセルと返金」（确认一次后取消），取消进行中时显示「キャンセルを続ける」。
 - 后台商品页本来就显示每个规格的在库数和锁定数（#9）。
 

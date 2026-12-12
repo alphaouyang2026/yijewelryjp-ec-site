@@ -246,13 +246,14 @@ export function dropCancellation(order: Order): Order | undefined {
 /**
  * The order cancelled, its payment refunded in full: the refunded amount is
  * its total (or more, as already recorded), and `unreturnedLines` are those
- * whose quantities could not go back to stock. Undefined unless its
- * cancellation is in progress.
+ * whose quantities could not go back to stock. The refunds that failed before
+ * are resolved at `now`: the refunds that succeeded make up the total, so the
+ * customer has had it all back. Undefined unless its cancellation is in progress.
  */
-export function cancelOrder(order: Order, unreturnedLines: readonly StockLine[]): Order | undefined {
+export function cancelOrder(order: Order, unreturnedLines: readonly StockLine[], now: Date): Order | undefined {
   if (!isCancelling(order) || !order.cancellation) return undefined;
   return {
-    ...order,
+    ...(resolveRefundFailures(order, now) ?? order),
     status: 'cancelled',
     cancellation: { ...order.cancellation, unreturnedLines },
     refunded: order.refunded.yen >= order.total.yen ? order.refunded : order.total,
@@ -304,8 +305,9 @@ export function notifyRefundFailure(order: Order, refundId: string): Order | und
 }
 
 /**
- * The order once the owner refunded the customer of every failed refund
- * another way, at `now`; undefined if none was left to resolve.
+ * The order once the customer has had back the amount of every failed
+ * refund, at `now`: the owner refunded them another way, or the order's
+ * cancellation refunded it all again. Undefined if none was left to resolve.
  */
 export function resolveRefundFailures(order: Order, now: Date): Order | undefined {
   if (unresolvedRefundFailures(order).length === 0) return undefined;

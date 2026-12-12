@@ -192,18 +192,26 @@ export type ResolveRefundFailures = (command: {
   | { outcome: 'not_found' }
   /** The order changed since the owner saw it (say, another refund failed): nothing is resolved. */
   | { outcome: 'stale' }
+  /**
+   * The order is being cancelled: the owner continues the cancellation, which
+   * refunds again and resolves the failures once the order is cancelled.
+   */
+  | { outcome: 'invalid_status_transition' }
 >;
 
 /**
  * Use case: the owner has refunded the customer of the order's failed
  * refunds another way (or refunded again on the payment service), and marks
- * them resolved. The order's status, stock and refunded amount stay as they are.
+ * them resolved. The order's status, stock and refunded amount stay as they
+ * are. Not while the order is being cancelled: refunding another way then
+ * would refund the customer twice once the cancellation is continued.
  */
 export function resolveRefundFailures(deps: { orders: OrderRepository; clock: Clock }): ResolveRefundFailures {
   return async ({ orderNumber, version, locale }) => {
     const order = await deps.orders.byId(orderNumber);
     if (!order) return { outcome: 'not_found' };
     if (order.version !== version) return { outcome: 'stale' };
+    if (isCancelling(order)) return { outcome: 'invalid_status_transition' };
     const resolved = resolvedRefundFailures(order, deps.clock.now());
     if (!resolved) return { outcome: 'resolved', order: adminOrderView(order, locale) };
     const stored = await deps.orders.update(resolved);

@@ -285,6 +285,8 @@ export const zh: Messages = {
       refundFailuresTitle: '退款失败',
       refundFailuresIntro:
         'Stripe 上的退款失败，这笔金额已退回 Stripe 余额。请联系顾客，用银行转账等其他方式退款，然后点击“标记为已处理”。',
+      refundFailuresCancellingIntro:
+        'Stripe 上的退款失败，这笔金额已退回 Stripe 余额。这个订单正在取消中：请先处理失败原因（例如给 Stripe 余额充值），再点击“继续取消”，会重新退款并完成取消。请不要用其他方式退款，否则会退两次。',
       refundFailure: (amount, reason) => `${amount}：${reason}`,
       refundFailureRecorded: (at) => `记录于 ${at}`,
       refundFailureResolved: (at) => `已于 ${at} 处理`,

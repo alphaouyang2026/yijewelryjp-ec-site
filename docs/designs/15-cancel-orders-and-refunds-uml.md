@@ -329,6 +329,8 @@ sequenceDiagram
 
 店主用其他方式退款，或在 Stripe 后台重新退款后，在订单页点“标记为已处理”。`ResolveRefundFailures` 读取订单，校验版本，给所有未处理的失败记录写入处理时间，以订单版本为条件写入。版本过期返回 `stale`，没有未处理的记录时不写入。订单状态、库存和已退款金额都不变。
 
+订单在取消中时返回 `invalid_status_transition`，订单页也不显示这个按钮。这时店主应处理原因后继续取消，不要用其他方式退款，否则继续取消后顾客会拿到两次退款。取消提交时，成功的退款已达到合计，取消事务同时给之前的失败记录写入处理时间。
+
 ## 状态图 · 订单业务状态
 
 ```mermaid
@@ -368,7 +370,7 @@ stateDiagram-v2
     Recorded --> Recorded: 通知发送失败，等 Stripe 重投
     Recorded --> Notified: 通知发送成功，或没有设置通知地址
     Recorded --> Resolved: 店主在订单页看到后标记为已处理
-    Notified --> Resolved: 店主标记为已处理
+    Notified --> Resolved: 店主标记为已处理（订单不在取消中），或继续取消后取消提交
     Resolved --> [*]
 ```
 

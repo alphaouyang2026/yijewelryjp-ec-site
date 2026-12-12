@@ -429,6 +429,34 @@ test('failed refunds show the amount, why and when, what to do; the owner marks 
   expect(within(section).queryByRole('button', { name: '対応済みにする' })).not.toBeInTheDocument();
 });
 
+test('a refund that failed while the order is being cancelled: the owner is told to continue cancelling, not to mark it resolved', async () => {
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminOrder({
+      ...paidOrder,
+      cancelling: true,
+      refundFailures: [
+        {
+          refundId: 're_1',
+          amountYen: 18_800,
+          reason: 'insufficient_funds',
+          recordedAt: '2026-11-12T06:30:00.000Z',
+          resolvedAt: null,
+        },
+      ],
+    }),
+  );
+
+  renderRoute('/admin/orders/20261101100000-7KQ3');
+
+  const section = await screen.findByRole('region', { name: '返金の失敗' });
+  expect(within(section).getByText(/「キャンセルを続ける」を押すと、改めて返金/)).toBeInTheDocument();
+  expect(within(section).getByText(/別の方法では返金しないでください/)).toBeInTheDocument();
+  expect(within(section).queryByText(/別の方法で返金してから/)).not.toBeInTheDocument();
+  expect(within(section).queryByRole('button', { name: '対応済みにする' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'キャンセルを続ける' })).toBeInTheDocument();
+});
+
 test('failed refunds read in the page’s locale', async () => {
   server.use(
     mockApi.adminSession(ownerSession),

@@ -141,7 +141,8 @@ export function adminOrderRoutes(useCases: {
             return c.json({ error: 'invalid_status_transition' } as const, 409);
         }
       })
-      // Marks the order's failed refunds resolved, once the owner refunded the customer another way.
+      // Marks the order's failed refunds resolved, once the owner refunded the customer another way
+      // (not while the order is being cancelled: continuing the cancellation resolves them).
       .post('/:orderNumber/refund-failures/resolution', localeQuery, versionBody, async (c) => {
         const resolving = await useCases.resolveRefundFailures({
           orderNumber: c.req.param('orderNumber'),
@@ -155,6 +156,8 @@ export function adminOrderRoutes(useCases: {
             return c.json({ error: 'not_found' } as const, 404);
           case 'stale':
             return c.json({ error: 'stale_version' } as const, 409);
+          case 'invalid_status_transition':
+            return c.json({ error: 'invalid_status_transition' } as const, 409);
         }
       })
   );

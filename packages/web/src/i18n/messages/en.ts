@@ -290,6 +290,8 @@ export const en: Messages = {
       refundFailuresTitle: 'Failed refunds',
       refundFailuresIntro:
         'A refund failed on Stripe, and its amount went back to the Stripe balance. Contact the customer, refund them another way (say, by bank transfer), then press “Mark resolved”.',
+      refundFailuresCancellingIntro:
+        'A refund failed on Stripe, and its amount went back to the Stripe balance. This order is being cancelled: deal with the cause (say, top up the Stripe balance), then press “Continue cancelling” to refund again and complete the cancellation. Do not refund the customer another way, or they are refunded twice.',
       refundFailure: (amount, reason) => `${amount}: ${reason}`,
       refundFailureRecorded: (at) => `Recorded ${at}`,
       refundFailureResolved: (at) => `Resolved ${at}`,

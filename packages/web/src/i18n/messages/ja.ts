@@ -300,6 +300,8 @@ export const ja = {
       refundFailuresTitle: '返金の失敗',
       refundFailuresIntro:
         'Stripe での返金が失敗し、その金額は Stripe 残高に戻りました。お客様に連絡し、銀行振込など別の方法で返金してから「対応済みにする」を押してください。',
+      refundFailuresCancellingIntro:
+        'Stripe での返金が失敗し、その金額は Stripe 残高に戻りました。この注文はキャンセル中です。原因を解消してから（例：Stripe の残高を補充する）「キャンセルを続ける」を押すと、改めて返金してキャンセルを完了します。別の方法では返金しないでください。二重の返金になります。',
       refundFailure: (amount: string, reason: string) => `${amount}：${reason}`,
       refundFailureRecorded: (at: string) => `${at} に記録`,
       refundFailureResolved: (at: string) => `${at} に対応済み`,

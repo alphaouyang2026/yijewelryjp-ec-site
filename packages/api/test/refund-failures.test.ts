@@ -284,14 +284,29 @@ describe('a refund that fails while the order is being cancelled', () => {
     );
   }
 
-  test('a pending refund fails: the cancellation stays in progress; continuing refunds again, then cancels', async () => {
+  function resolve(owner: Owner, orderNumber: string, version: number) {
+    return owner.client.api.admin.orders[':orderNumber']['refund-failures'].resolution.$post(
+      { param: { orderNumber }, query: { locale: 'ja' }, json: { version } },
+      { headers: owner.headers },
+    );
+  }
+
+  /** A paid order the owner set out to cancel, whose refund was pending and then failed. */
+  async function failedWhileCancelling() {
     const { order, session } = await checkedOut(api);
     await deliver(api, api.payments.pay(session.id));
     const owner = await api.owner();
     api.payments.nextRefunds('pends');
     await cancel(owner, order, (await adminOrder(owner, order)).version);
-
     await deliver(api, api.payments.failRefund(session.id, { reason: 'insufficient_funds' }));
+    return { order, session, owner };
+  }
+
+  const refundFailureNotices = () => api.mailer.outbox.filter((email) => email.subject.startsWith('【返金失敗】'));
+
+  test('a pending refund fails: the cancellation stays in progress; continuing refunds again, then cancels', async () => {
+    const { order, session, owner } = await failedWhileCancelling();
+
     const failed = await adminOrder(owner, order);
     const continued = await cancel(owner, order, failed.version);
 
@@ -300,6 +315,49 @@ describe('a refund that fails while the order is being cancelled', () => {
     expect(await continued.json()).toMatchObject({ status: 'cancelled', refundedYen: 9_800 });
     expect(session.refunds.map((refund) => refund.status)).toEqual(['failed', 'succeeded']);
     expect(await stock(api, 'moon-ring')).toEqual({ 'moon-ring-9': { onHand: 10, reserved: 0 } });
+  });
+
+  test('the owner is told to deal with the cause and continue cancelling, not to refund the customer another way', async () => {
+    const { order } = await failedWhileCancelling();
+
+    const notices = refundFailureNotices();
+
+    expect(notices.map((email) => email.subject)).toEqual([`【返金失敗】ご注文番号 ${order}（¥9,800）`]);
+    expect(notices[0]?.text).toContain('「キャンセルを続ける」');
+    expect(notices[0]?.text).toContain('別の方法では返金しないでください');
+    expect(notices[0]?.text).not.toContain('別の方法で返金してください');
+    expect(notices[0]?.text).not.toContain('「対応済みにする」');
+  });
+
+  test('continuing refunds the customer again: the cancellation resolves the failure, and the list no longer marks it', async () => {
+    const { order, owner } = await failedWhileCancelling();
+    api.clock.set(new Date('2026-01-01T00:20:00+09:00'));
+
+    const continued = await cancel(owner, order, (await adminOrder(owner, order)).version);
+
+    const cancelled = {
+      status: 'cancelled',
+      refundedYen: 9_800,
+      refundFailures: [{ reason: 'insufficient_funds', resolvedAt: '2025-12-31T15:20:00.000Z' }],
+    };
+    expect(await continued.json()).toMatchObject(cancelled);
+    expect(await adminOrder(owner, order)).toMatchObject(cancelled);
+    const list = await owner.client.api.admin.orders.$get({ query: {} });
+    assert(list.status === 200);
+    expect((await list.json()).orders.find((summary) => summary.orderNumber === order)).toMatchObject({
+      refundFailed: false,
+    });
+  });
+
+  test('the failures of an order being cancelled are not marked resolved by hand: 409 invalid_status_transition', async () => {
+    const { order, owner } = await failedWhileCancelling();
+    const before = await adminOrder(owner, order);
+
+    const res = await resolve(owner, order, before.version);
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'invalid_status_transition' });
+    expect(await adminOrder(owner, order)).toEqual(before);
   });
 
   test('the refund fails just as the order is cancelled: it is not cancelled (202), and the failure shows', async () => {

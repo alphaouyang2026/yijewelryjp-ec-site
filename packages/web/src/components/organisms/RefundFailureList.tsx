@@ -8,15 +8,20 @@ import styles from './RefundFailureList.module.css';
 
 /**
  * An order's failed refunds: each one's amount and why, and when it was
- * recorded or resolved. While some are not resolved, what the owner is to do
- * (refund the customer another way), and the button that marks them resolved (`onResolve`).
+ * recorded or resolved. While some are not resolved, what the owner is to do:
+ * refund the customer another way, then mark them resolved (`onResolve`). But
+ * while the order is being cancelled (`cancelling`): deal with the cause and
+ * continue the cancellation, which refunds again and resolves them; refunding
+ * another way as well would refund the customer twice.
  */
 export function RefundFailureList({
   failures,
+  cancelling,
   busy,
   onResolve,
 }: {
   failures: AdminOrder['refundFailures'];
+  cancelling: boolean;
   busy: boolean;
   onResolve: () => void;
 }) {
@@ -30,7 +35,7 @@ export function RefundFailureList({
       <h2 id={headingId} className={styles.title}>
         {text.refundFailuresTitle}
       </h2>
-      {unresolved && <p>{text.refundFailuresIntro}</p>}
+      {unresolved && <p>{cancelling ? text.refundFailuresCancellingIntro : text.refundFailuresIntro}</p>}
       <ul className={styles.list}>
         {failures.map((failure) => (
           <li key={failure.refundId}>
@@ -43,7 +48,7 @@ export function RefundFailureList({
           </li>
         ))}
       </ul>
-      {unresolved && (
+      {unresolved && !cancelling && (
         <Button variant="secondary" disabled={busy} onClick={onResolve} className={styles.resolve}>
           {text.resolveRefundFailures}
         </Button>

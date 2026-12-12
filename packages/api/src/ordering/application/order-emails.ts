@@ -3,6 +3,7 @@ import { textIn } from '../../shared-kernel/localized-text';
 import type { Money } from '../../shared-kernel/money';
 import type { Email } from '../domain/mailer';
 import {
+  isCancelling,
   lineAmount,
   taxIncluded,
   type Carrier,
@@ -272,8 +273,10 @@ const REFUND_FAILURE_REASONS_JA: Record<RefundFailureReason, string> = {
 /**
  * The notice the owner gets when a refund of an order's payment failed, in
  * Japanese (as the new order notice): the order, the amount and why, how to
- * reach the customer, and what to do: refund them another way, then mark it
- * resolved in the admin.
+ * reach the customer, and what to do. Most often: refund them another way,
+ * then mark it resolved in the admin. But while the order is being
+ * cancelled: deal with the cause and continue the cancellation, which refunds
+ * again; refunding another way as well would refund the customer twice.
  */
 export function refundFailureNoticeEmail(order: Order, failure: FailedRefund, to: string): Email {
   const texts = CONFIRMATION_TEXTS.ja;
@@ -287,10 +290,16 @@ export function refundFailureNoticeEmail(order: Order, failure: FailedRefund, to
     {
       heading: '対応のお願い',
       paragraphs: [
-        [
-          'お客様に連絡し、銀行振込など別の方法で返金してください。',
-          '対応が済んだら、管理画面の注文ページで「対応済みにする」を押してください。',
-        ],
+        isCancelling(order)
+          ? [
+              'この注文はキャンセル中で、返金が済むまでキャンセルは完了しません。',
+              '原因を解消してから（例：Stripe の残高を補充する）、管理画面の注文ページで「キャンセルを続ける」を押してください。改めて返金し、キャンセルを完了します。',
+              '別の方法では返金しないでください。「キャンセルを続ける」と二重の返金になります。',
+            ]
+          : [
+              'お客様に連絡し、銀行振込など別の方法で返金してください。',
+              '対応が済んだら、管理画面の注文ページで「対応済みにする」を押してください。',
+            ],
       ],
     },
     ...(order.customer
