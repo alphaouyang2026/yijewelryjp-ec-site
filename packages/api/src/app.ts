@@ -17,7 +17,12 @@ import {
   listAdminProducts,
 } from './catalog/application/manage-products';
 import { startPhotoUpload } from './catalog/application/start-photo-upload';
-import { releaseStock, reserveStock, sellReservedStock } from './catalog/application/stock-reservations';
+import {
+  releaseStock,
+  reserveStock,
+  returnSoldStock,
+  sellReservedStock,
+} from './catalog/application/stock-reservations';
 import type { CategoryRepository } from './catalog/domain/category';
 import type { PhotoStorage } from './catalog/domain/photo';
 import type { ProductRepository } from './catalog/domain/product';
@@ -40,11 +45,13 @@ import type { SignedCookies } from './interface/signed-cookies';
 import { checkHealth } from './operations/application/check-health';
 import type { DatabaseProbe } from './operations/domain/database-probe';
 import { healthRoutes } from './operations/interface/health-routes';
+import { cancelOrder, sendCancellationNotice } from './ordering/application/cancel-order';
 import { cancelCheckout, findCheckoutOrder, startCheckout } from './ordering/application/checkout';
 import { addToCart, changeCartQuantity, removeFromCart, viewCart } from './ordering/application/manage-cart';
 import {
   getAdminOrder,
   listAdminOrders,
+  resolveRefundFailures,
   sendShippingNotice,
   shipOrder,
 } from './ordering/application/manage-orders';
@@ -144,6 +151,9 @@ export function createApp(deps: AppDeps) {
         getAdminOrder: getAdminOrder(deps),
         shipOrder: shipOrder(deps),
         sendShippingNotice: sendShippingNotice(deps),
+        cancelOrder: cancelOrder({ ...deps, returnSoldStock: returnSoldStock(deps) }),
+        sendCancellationNotice: sendCancellationNotice(deps),
+        resolveRefundFailures: resolveRefundFailures(deps),
       }),
     );
 

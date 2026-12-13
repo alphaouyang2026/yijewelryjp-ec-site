@@ -1,4 +1,4 @@
-import type { Carrier, CartNotice, CheckoutOrder, FieldErrorCode, OrderStatus } from '../../api';
+import type { Carrier, CartNotice, CheckoutOrder, FieldErrorCode, OrderStatus, RefundFailureReason } from '../../api';
 
 /**
  * The interface text in Japanese, the default locale. Its shape is `Messages`:
@@ -260,6 +260,7 @@ export const ja = {
       },
       none: '—',
       empty: '条件に合う注文はありません。',
+      refundFailed: '返金失敗',
     },
     order: {
       title: (orderNumber: string) => `注文 ${orderNumber}`,
@@ -278,6 +279,43 @@ export const ja = {
       noticeUnsent: '発送通知メールをお客様に送信できませんでした。',
       sendNotice: '発送通知メールを送信',
       stale: 'この注文はほかの画面で変更されました。最新の内容を読み込んでから、もう一度操作してください。',
+      refunded: '返金額',
+      cancelTitle: 'キャンセルと返金',
+      cancelIntro: (total: string) =>
+        `この注文をキャンセルし、お支払い金額 ${total} を Stripe で全額返金します。売れた数量は在庫に戻ります。`,
+      startCancel: 'キャンセルして返金…',
+      confirmCancel: 'キャンセルは取り消せません。この注文をキャンセルしますか？',
+      cancel: 'キャンセルして返金する',
+      keep: 'やめる',
+      cancelling: '返金の完了を確認できていないため、キャンセルは処理中です。この間は発送できません。',
+      continueCancel: 'キャンセルを続ける',
+      cancelled: 'キャンセルし、全額返金しました。',
+      cancelProcessing: '返金を処理中です。しばらくしてから「キャンセルを続ける」を押してください。',
+      refundRefused: 'Stripe が返金を受け付けなかったため、キャンセルできませんでした。注文は支払い済みのままです。',
+      cancellationNoticeSent: 'キャンセル通知メールを送信しました。',
+      cancellationNoticeUnsent: 'キャンセル通知メールをお客様に送信できませんでした。',
+      sendCancellationNotice: 'キャンセル通知メールを送信',
+      unreturned: '次の商品は、規格が削除されているため在庫に戻していません。必要なら、商品の編集で在庫数を直してください。',
+      unreturnedLine: (name: string, variant: string, quantity: number) => `${name}（${variant}）× ${quantity}`,
+      refundFailuresTitle: '返金の失敗',
+      refundFailuresIntro:
+        'Stripe での返金が失敗し、その金額は Stripe 残高に戻りました。お客様に連絡し、銀行振込など別の方法で返金してから「対応済みにする」を押してください。',
+      refundFailuresCancellingIntro:
+        'Stripe での返金が失敗し、その金額は Stripe 残高に戻りました。この注文はキャンセル中です。原因を解消してから（例：Stripe の残高を補充する）「キャンセルを続ける」を押すと、改めて返金してキャンセルを完了します。別の方法では返金しないでください。二重の返金になります。',
+      refundFailure: (amount: string, reason: string) => `${amount}：${reason}`,
+      refundFailureRecorded: (at: string) => `${at} に記録`,
+      refundFailureResolved: (at: string) => `${at} に対応済み`,
+      resolveRefundFailures: '対応済みにする',
+      refundFailuresResolved: '返金の失敗を対応済みにしました。',
+      refundFailureReasons: {
+        lost_or_stolen_card: '元のカードが紛失・盗難の届け出をされています',
+        expired_or_canceled_card: '元のカードが有効期限切れか、解約されています',
+        charge_for_pending_refund_disputed: '返金の処理中に、お客様がこの支払いに異議を申し立てました',
+        insufficient_funds: 'Stripe の残高不足のため、45 日以上返金を処理できませんでした',
+        declined: 'Stripe の提携金融機関が返金を拒否しました',
+        merchant_request: 'ストアの依頼により返金が失敗しました',
+        unknown: '原因は不明です',
+      } satisfies Record<RefundFailureReason, string>,
     },
     shipmentForm: {
       title: '発送',
@@ -296,6 +334,7 @@ export const ja = {
       invalid: '入力内容を確認してください。',
       failed: '保存できませんでした。時間をおいて、もう一度お試しください。',
       reload: '最新の内容を読み込む',
+      processing: '処理中です。しばらくしてから、もう一度お試しください。',
     },
     productForm: {
       newTitle: '商品を追加',

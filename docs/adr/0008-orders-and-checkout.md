@@ -28,7 +28,7 @@
 - 订单一旦创建，状态只按规格的生命周期变化；#12 只用到 `pending_payment` → `expired`。付款完成、过期通知由 #13 的 webhook 处理，在那之前订单一直待付款、库存一直锁定。
 - 结账接口不要求 CSRF 令牌：别的网站的表单提交是跨站导航，不带 SameSite=Lax 的购物车 cookie，只能结账一个空购物车；取消要求 JSON 请求体，别的网站的表单发不出（同 ADR 0007）。
 - 本地开发没有 Stripe 时，开发用的付款替身（`ordering/infrastructure/dev-payments.ts`，只有 `local.ts` 加载）把付款页直接设成感谢页；设置 `STRIPE_SECRET_KEY` 时用 Stripe 的测试模式。
-- Stripe 适配器（`ordering/infrastructure/stripe-payments.ts`）没有自动测试，API 测试用内存版 Payments；它在 staging 用测试密钥手动验证。
+- Stripe 适配器（`ordering/infrastructure/stripe-payments.ts`）没有自动测试，API 测试用内存版 Payments；它在 staging 用测试密钥手动验证。（后来 `refund.failed` 找订单的逻辑和 `refundInFull` 的判断加了 adapter 测试，换掉 Stripe 的 HTTP 层；其余部分仍手动验证，见 ADR 0012。）
 
 ## Considered Options
 

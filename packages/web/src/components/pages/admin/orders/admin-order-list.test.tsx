@@ -16,6 +16,7 @@ const orders: AdminOrderList = {
       recipient: '山田 花子',
       quantity: 2,
       totalYen: 20_000,
+      refundFailed: false,
     },
     {
       orderNumber: '20261031090000-ABCD',
@@ -24,6 +25,7 @@ const orders: AdminOrderList = {
       recipient: '佐藤 一郎',
       quantity: 1,
       totalYen: 10_800,
+      refundFailed: false,
     },
   ],
 };
@@ -57,6 +59,25 @@ test('the orders page lists the orders, the most recent first, each linking to i
     '/admin/orders/20261101130000-7KQ3',
   );
   expect(requests.map((url) => Object.fromEntries(url.searchParams))).toEqual([{}]);
+});
+
+test('an order with a failed refund the owner has not resolved is flagged by its status', async () => {
+  const cancelled: AdminOrderList['orders'][number] = {
+    orderNumber: '20261102100000-WXYZ',
+    status: 'cancelled',
+    placedAt: '2026-11-02T01:00:00.000Z',
+    recipient: '山田 花子',
+    quantity: 1,
+    totalYen: 9_800,
+    refundFailed: true,
+  };
+  server.use(mockApi.adminSession(ownerSession), mockApi.adminOrders({ orders: [cancelled, ...orders.orders] }));
+
+  renderRoute('/admin/orders');
+
+  const table = await screen.findByRole('table');
+  expect(rowTexts(table).map((cells) => cells.at(-1))).toEqual(['キャンセル返金失敗', '支払い済み', '発送済み']);
+  expect(within(table).getByText('返金失敗')).toBeInTheDocument();
 });
 
 test('the status filter asks the API for one status, and marks the current one', async () => {

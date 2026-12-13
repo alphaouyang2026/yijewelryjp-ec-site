@@ -1,9 +1,21 @@
 import type { Clock } from '../../shared-kernel/clock';
 import type { Locale } from '../../shared-kernel/locale';
+import { textIn } from '../../shared-kernel/localized-text';
 import type { Mailer } from '../domain/mailer';
-import { shipOrder as shippedOrder, type Carrier, type Order, type OrderRepository, type OrderStatus } from '../domain/order';
+import {
+  isCancelling,
+  resolveRefundFailures as resolvedRefundFailures,
+  shipOrder as shippedOrder,
+  unresolvedRefundFailures,
+  type Carrier,
+  type Order,
+  type OrderRepository,
+  type OrderStatus,
+  type RefundFailureReason,
+} from '../domain/order';
 import type { OrderPageUrls } from '../domain/order-page-urls';
 import { shippingNoticeEmail } from './order-emails';
+import { withSentEmail } from './sent-emails';
 import { orderPageView, type OrderPageView } from './order-page';
 
 export { CARRIERS, ORDER_STATUSES } from '../domain/order';
@@ -21,6 +33,8 @@ export type AdminOrderSummary = {
   /** How many pieces the order has, of every line. */
   quantity: number;
   totalYen: number;
+  /** Whether a refund of the order failed that the owner has not resolved yet. */
+  refundFailed: boolean;
 };
 
 export type ListAdminOrders = (query: {
@@ -42,8 +56,9 @@ export function listAdminOrders(deps: { orders: OrderRepository }): ListAdminOrd
 /**
  * An order as the admin shows it: as the order page does, and also the
  * locale the customer ordered in, how to reach them (null until paid),
- * whether the customer was told it shipped, and its version, which a change
- * to it names.
+ * whether the customer was told it shipped or was cancelled, its
+ * cancellation, how much has been refunded and which refunds failed, and its
+ * version, which a change to it names.
  */
 export type AdminOrderView = OrderPageView & {
   orderedIn: Locale;
@@ -51,6 +66,24 @@ export type AdminOrderView = OrderPageView & {
   phone: string | null;
   /** Whether the customer has been sent the shipping notice; false for an order not shipped. */
   shippingNoticeSent: boolean;
+  /** Whether the owner's cancellation is in progress: its refund is not confirmed yet, and the order cannot ship. */
+  cancelling: boolean;
+  /** Whether the customer has been sent the cancellation notice; false for an order not cancelled. */
+  cancellationNoticeSent: boolean;
+  /** Once cancelled, the lines whose quantities could not go back to stock, as their product or variant no longer exists. */
+  unreturnedLines: { name: string; variantLabel: string; sku: string; quantity: number }[];
+  /** How much of the payment has been refunded so far; 0 for none. */
+  refundedYen: number;
+  /** Each refund of the payment that failed, the oldest first, and when the owner resolved it (null until then). */
+  refundFailures: {
+    refundId: string;
+    amountYen: number;
+    reason: RefundFailureReason;
+    /** ISO 8601. */
+    recordedAt: string;
+    /** ISO 8601. */
+    resolvedAt: string | null;
+  }[];
   version: number;
 };
 
@@ -80,7 +113,7 @@ export type ShipOrder = (command: {
   | { outcome: 'not_found' }
   /** The order changed since the owner saw it: nothing is shipped. */
   | { outcome: 'stale' }
-  /** Only a paid order can ship. */
+  /** Only a paid order can ship, and not while it is being cancelled. */
   | { outcome: 'invalid_status_transition' }
 >;
 
@@ -143,18 +176,76 @@ async function withShippingNotice(deps: ShippingDeps, order: Order): Promise<Ord
     console.error('Sending an email about an order failed', { orderId: order.id, email: 'shipping_notice', error });
     return order;
   }
-  const stored = await deps.orders.update({ ...order, sentEmails: [...order.sentEmails, 'shipping_notice'] });
-  if (stored === 'stale') throw new Error(`Order ${order.id} changed while its shipping notice was sent`);
-  return stored;
+  return withSentEmail(deps, order, 'shipping_notice');
 }
 
-function adminOrderView(order: Order, locale: Locale): AdminOrderView {
+export type ResolveRefundFailures = (command: {
+  orderNumber: string;
+  /** The version the owner saw. */
+  version: number;
+  /** The locale of the order the answer has. */
+  locale: Locale;
+}) => Promise<
+  /** Every failed refund is resolved (also when none was left to resolve). */
+  | { outcome: 'resolved'; order: AdminOrderView }
+  | { outcome: 'not_found' }
+  /** The order changed since the owner saw it (say, another refund failed): nothing is resolved. */
+  | { outcome: 'stale' }
+  /**
+   * The order is being cancelled: the owner continues the cancellation, which
+   * refunds again and resolves the failures once the order is cancelled.
+   */
+  | { outcome: 'invalid_status_transition' }
+>;
+
+/**
+ * Use case: the owner has refunded the customer of the order's failed
+ * refunds another way (or refunded again on the payment service), and marks
+ * them resolved. The order's status, stock and refunded amount stay as they
+ * are. Not while the order is being cancelled: refunding another way then
+ * would refund the customer twice once the cancellation is continued.
+ */
+export function resolveRefundFailures(deps: { orders: OrderRepository; clock: Clock }): ResolveRefundFailures {
+  return async ({ orderNumber, version, locale }) => {
+    const order = await deps.orders.byId(orderNumber);
+    if (!order) return { outcome: 'not_found' };
+    if (order.version !== version) return { outcome: 'stale' };
+    if (isCancelling(order)) return { outcome: 'invalid_status_transition' };
+    const resolved = resolvedRefundFailures(order, deps.clock.now());
+    if (!resolved) return { outcome: 'resolved', order: adminOrderView(order, locale) };
+    const stored = await deps.orders.update(resolved);
+    if (stored === 'stale') return { outcome: 'stale' };
+    return { outcome: 'resolved', order: adminOrderView(stored, locale) };
+  };
+}
+
+/** `order` as the admin shows it, its texts in `locale`. */
+export function adminOrderView(order: Order, locale: Locale): AdminOrderView {
   return {
     ...orderPageView(order, locale),
     orderedIn: order.locale,
     email: order.customer?.email ?? null,
     phone: order.customer?.phone ?? null,
     shippingNoticeSent: order.sentEmails.includes('shipping_notice'),
+    cancelling: isCancelling(order),
+    cancellationNoticeSent: order.sentEmails.includes('cancellation_notice'),
+    unreturnedLines: (order.cancellation?.unreturnedLines ?? []).map(({ productSlug, sku, quantity }) => {
+      const line = order.lines.find((candidate) => candidate.productSlug === productSlug && candidate.sku === sku);
+      return {
+        name: line ? textIn(line.productName, locale) : productSlug,
+        variantLabel: line ? textIn(line.variantLabel, locale) : '',
+        sku,
+        quantity,
+      };
+    }),
+    refundedYen: order.refunded.yen,
+    refundFailures: order.refundFailures.map((failure) => ({
+      refundId: failure.refundId,
+      amountYen: failure.amount.yen,
+      reason: failure.reason,
+      recordedAt: failure.recordedAt.toISOString(),
+      resolvedAt: failure.resolvedAt?.toISOString() ?? null,
+    })),
     version: order.version,
   };
 }
@@ -167,5 +258,6 @@ function adminOrderSummary(order: Order): AdminOrderSummary {
     recipient: order.customer?.shippingAddress.name ?? null,
     quantity: order.lines.reduce((sum, line) => sum + line.quantity, 0),
     totalYen: order.total.yen,
+    refundFailed: unresolvedRefundFailures(order).length > 0,
   };
 }

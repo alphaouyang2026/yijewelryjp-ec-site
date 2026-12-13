@@ -46,13 +46,15 @@ const adminOrdersUrl = api.admin.orders.$url().href;
 
 /**
  * How a mocked admin change answers: 200 (or 201 for creating) with the
- * stored product or category, 400 with field errors, or 409 when made from an
- * outdated version.
+ * stored product or category, 202 with it while still processing (a refund
+ * not confirmed yet), 400 with field errors, 409 when made from an outdated
+ * version, or 502 when the payment service refused a refund.
  */
 export type AdminChangeReply<Changed extends Record<string, unknown>> =
-  | { status: 200 | 201; body: Changed }
+  | { status: 200 | 201 | 202; body: Changed }
   | { status: 400; body: InvalidInput }
-  | { status: 409; body: StaleVersion | { error: 'invalid_status_transition' } };
+  | { status: 409; body: StaleVersion | { error: 'invalid_status_transition' } }
+  | { status: 502; body: { error: 'refund_refused' } };
 
 const reply = <Changed extends Record<string, unknown>>({ status, body }: AdminChangeReply<Changed>) => HttpResponse.json(body, { status });
 
@@ -229,6 +231,33 @@ export const mockApi = {
     requests: Request[] = [],
   ) =>
     http.post(`${adminOrdersUrl}/:orderNumber/shipping-notice`, ({ request }) => {
+      requests.push(request);
+      return reply(typeof answer === 'function' ? answer() : answer);
+    }),
+
+  /** Answers requests to cancel an order (or continue cancelling it) with `answer` (or what it returns); `requests` collects each. */
+  adminCancelOrder: (answer: AdminChangeReply<AdminOrder> | (() => AdminChangeReply<AdminOrder>), requests: Request[] = []) =>
+    http.post(`${adminOrdersUrl}/:orderNumber/cancellation`, ({ request }) => {
+      requests.push(request);
+      return reply(typeof answer === 'function' ? answer() : answer);
+    }),
+
+  /** Answers requests to send an order's cancellation notice again with `answer` (or what it returns); `requests` collects each. */
+  adminSendCancellationNotice: (
+    answer: AdminChangeReply<AdminOrder> | (() => AdminChangeReply<AdminOrder>),
+    requests: Request[] = [],
+  ) =>
+    http.post(`${adminOrdersUrl}/:orderNumber/cancellation-notice`, ({ request }) => {
+      requests.push(request);
+      return reply(typeof answer === 'function' ? answer() : answer);
+    }),
+
+  /** Answers requests to mark an order's failed refunds resolved with `answer` (or what it returns); `requests` collects each. */
+  adminResolveRefundFailures: (
+    answer: AdminChangeReply<AdminOrder> | (() => AdminChangeReply<AdminOrder>),
+    requests: Request[] = [],
+  ) =>
+    http.post(`${adminOrdersUrl}/:orderNumber/refund-failures/resolution`, ({ request }) => {
       requests.push(request);
       return reply(typeof answer === 'function' ? answer() : answer);
     }),

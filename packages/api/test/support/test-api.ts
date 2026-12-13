@@ -13,6 +13,7 @@ import { signedCookies, type SignedCookies } from '../../src/interface/signed-co
 import { orderPageUrls } from '../../src/ordering/infrastructure/order-page-urls';
 import { createTable, deleteTable, localDynamoClient } from '../../src/platform/dynamodb-local';
 import { yen } from '../../src/shared-kernel/money';
+import type { StartUnitOfWork } from '../../src/shared-kernel/unit-of-work';
 import type { ShippingRates } from '../../src/store/domain/store-settings';
 import { configuredStoreSettings } from '../../src/store/infrastructure/configured-store-settings';
 import { catalogSeed } from './catalog-seed';
@@ -78,9 +79,38 @@ function createTestApp(deps: AppDeps) {
 type TestApp = ReturnType<typeof createTestApp>;
 
 /**
+ * What happens to the next unit of work the API commits: its commit fails
+ * before anything is written (`fails`); it is committed, but the database's
+ * answer is lost (`answer_lost`); or something happens just before it is
+ * committed (a function, say a payment event delivered at that moment).
+ */
+export type CommitFault = 'fails' | 'answer_lost' | (() => unknown);
+
+/**
+ * Units of work on the table, whose commits fail as `faults` says, in turn
+ * (the real units are kept: repositories add their writes only to them).
+ */
+function faultyUnitsOfWork(start: StartUnitOfWork, faults: CommitFault[]): StartUnitOfWork {
+  return () => {
+    const unit = start();
+    const commit = unit.commit.bind(unit);
+    unit.commit = async () => {
+      const fault = faults.shift();
+      if (fault === 'fails') throw new Error('The database is unavailable');
+      if (typeof fault === 'function') await fault();
+      const committed = await commit();
+      if (fault === 'answer_lost') throw new Error('The database’s answer was lost');
+      return committed;
+    };
+    return unit;
+  };
+}
+
+/**
  * Builds the API the way its entry points do, with test adapters, for the
  * enclosing test file (or describe block): the DynamoDB adapters on a fresh
- * DynamoDB Local table, created before its tests and deleted after, and a
+ * DynamoDB Local table, created before its tests and deleted after (its
+ * units of work failing when a test asks: `failNextCommits`), and a
  * clock the tests control, an in-memory identity provider owners sign in
  * with, S3 upload forms for a test bucket, the store settings' shipping
  * rates fixed at TEST_SHIPPING_RATES, an in-memory payment service whose
@@ -94,8 +124,11 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
   const adminIdentity = createInMemoryAdminIdentity();
   const payments = createInMemoryPayments();
   const mailer = createInMemoryMailer();
+  const adapters = dynamoDbAdapters(db);
+  const commitFaults: CommitFault[] = [];
   const app = createTestApp({
-    ...dynamoDbAdapters(db),
+    ...adapters,
+    startUnitOfWork: faultyUnitsOfWork(adapters.startUnitOfWork, commitFaults),
     photoStorage: s3PhotoStorage({
       client: new S3Client({ region: 'ap-northeast-1', credentials: TEST_PHOTO_CREDENTIALS }),
       bucket: TEST_PHOTO_BUCKET,
@@ -124,6 +157,7 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
   beforeEach(() => {
     clock.set(DEFAULT_NOW);
     mailer.outbox.length = 0;
+    commitFaults.length = 0;
   });
 
   return {
@@ -135,6 +169,10 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
     payments,
     /** The mail service, with the emails the API sent. */
     mailer,
+    /** What happens to the next units of work the API commits, in turn; any after them commit as usual. */
+    failNextCommits(...faults: CommitFault[]) {
+      commitFaults.push(...faults);
+    },
     /** A new client with its own cookie jar, like a fresh browser. */
     client,
     /** Every route the API has (method and path, once each), for tests that walk a group of routes. */

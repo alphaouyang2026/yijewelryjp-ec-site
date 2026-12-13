@@ -294,6 +294,22 @@ export function sellStock(product: Product, quantities: readonly StockQuantity[]
   };
 }
 
+/**
+ * The product with stock that was sold returned, once its order is
+ * cancelled: on-hand stock goes up by the quantities, reserved stock stays.
+ * A variant the product no longer has is skipped.
+ */
+export function returnStock(product: Product, quantities: readonly StockQuantity[]): Product {
+  const returned = totalsBySku(quantities);
+  return {
+    ...product,
+    variants: product.variants.map((variant) => ({
+      ...variant,
+      onHandStock: variant.onHandStock + (returned.get(variant.sku) ?? 0),
+    })),
+  };
+}
+
 function totalsBySku(quantities: readonly StockQuantity[]): Map<string, number> {
   const totals = new Map<string, number>();
   for (const { sku, quantity } of quantities) totals.set(sku, (totals.get(sku) ?? 0) + quantity);
