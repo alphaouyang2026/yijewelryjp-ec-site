@@ -80,9 +80,11 @@ export function dynamoDbOrderRepository(db: Database): OrderRepository {
   });
 
   return {
+    // Strongly consistent: a use case reads the order anew to tell whether its
+    // own write (or another's) went through, say after a commit whose answer was lost.
     async byId(id) {
       const { Item } = await documents.send(
-        new GetCommand({ TableName: db.tableName, Key: { pk: PARTITION, sk: id } }),
+        new GetCommand({ TableName: db.tableName, Key: { pk: PARTITION, sk: id }, ConsistentRead: true }),
       );
       return Item ? toOrder(Item as OrderItem) : undefined;
     },

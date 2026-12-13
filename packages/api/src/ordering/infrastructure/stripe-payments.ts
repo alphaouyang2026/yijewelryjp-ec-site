@@ -57,26 +57,37 @@ export function stripePayments(secretKey: string, webhookSecret: string, httpCli
     // idempotency key. Stripe answers a key used again with its first answer,
     // even a 500, for at least 24 hours (docs/designs/15-cancel-orders-and-refunds.md).
     async refundInFull({ checkoutSessionId, orderId, total }) {
-      const paymentIntent = await paymentIntentOf(stripe, checkoutSessionId);
-      const refunds = await refundsOf(stripe, paymentIntent);
-      const known = refundInFullOf(refunds, total);
-      if (known) return known;
-      let refund: Stripe.Refund;
       try {
-        // Without an amount, Stripe refunds all that is left of the payment, and refuses once nothing is.
-        refund = await stripe.refunds.create(
-          { payment_intent: paymentIntent, metadata: { orderId } },
-          { idempotencyKey: `refund-${orderId}-${randomUUID()}` },
-        );
+        const paymentIntent = await paymentIntentOf(stripe, checkoutSessionId);
+        const known = refundInFullOf(await refundsOf(stripe, paymentIntent), total);
+        if (known) return known;
+        let refund: Stripe.Refund;
+        try {
+          // Without an amount, Stripe refunds all that is left of the payment, and refuses once nothing is.
+          refund = await stripe.refunds.create(
+            { payment_intent: paymentIntent, metadata: { orderId } },
+            { idempotencyKey: `refund-${orderId}-${randomUUID()}` },
+          );
+        } catch (error) {
+          if (isMisconfigured(error)) throw error;
+          // Refused, the request made nothing; but another may have refunded meanwhile.
+          if (isRefusal(error)) return refundInFullOf(await refundsOf(stripe, paymentIntent), total) ?? 'refused';
+          // The answer was lost, or Stripe failed: the refund may or may not exist; the next attempt reads it.
+          console.warn('A refund may or may not have been made', { orderId, error });
+          return 'processing';
+        }
+        // A refund was made, so it is never refused. The refunds are read
+        // anew: another (say, on Stripe's dashboard) may have been made
+        // meanwhile, and refunded part of what this one did not.
+        const refunds = await refundsOf(stripe, paymentIntent);
+        const now = refunds.some(({ id }) => id === refund.id) ? refunds : [...refunds, refund];
+        return refundInFullOf(now, total) ?? 'processing';
       } catch (error) {
-        if (isMisconfigured(error)) throw error;
-        // Refused, the request made nothing; but another may have refunded meanwhile.
-        if (isRefusal(error)) return refundInFullOf(await refundsOf(stripe, paymentIntent), total) ?? 'refused';
-        // The answer was lost, or Stripe failed: the refund may or may not exist; the next attempt reads it.
-        console.warn('A refund may or may not have been made', { orderId, error });
+        // Stripe could not be asked how the refunds stand: the next attempt reads them.
+        if (!isUnavailable(error)) throw error;
+        console.warn('Could not read the refunds of an order', { orderId, error });
         return 'processing';
       }
-      return refundInFullOf([...refunds, refund], total) ?? 'refused';
     },
 
     async refundState({ checkoutSessionId }) {
@@ -144,6 +155,15 @@ function failureReasonOf(refund: Stripe.Refund): RefundFailureReason {
 function isRefusal(error: unknown): boolean {
   return (
     error instanceof Stripe.errors.StripeInvalidRequestError || error instanceof Stripe.errors.StripeCardError
+  );
+}
+
+/** Whether Stripe could not answer for now (unreachable, failing or limiting the rate): asking later may. */
+function isUnavailable(error: unknown): boolean {
+  return (
+    error instanceof Stripe.errors.StripeConnectionError ||
+    error instanceof Stripe.errors.StripeAPIError ||
+    error instanceof Stripe.errors.StripeRateLimitError
   );
 }
 

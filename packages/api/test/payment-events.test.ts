@@ -199,6 +199,21 @@ describe('the new order notice', () => {
     }
     expect(notice.html).toContain('月のリング（9号）');
   });
+
+  test('the payment service reports a refund just as the emails go: each is recorded all the same, and not sent again', async () => {
+    const { session } = await checkedOut(api, { lines: [['moon-ring', 'moon-ring-9', 1]] });
+    api.mailer.whileSendingNext(() => deliver(api, api.payments.refundOnDashboard(session.id, 1_000)));
+    const paid = api.payments.pay(session.id);
+
+    const res = await deliver(api, paid);
+    const sent = api.mailer.outbox.length;
+    const again = await deliver(api, paid);
+
+    expect(res.status).toBe(200);
+    expect(api.mailer.outbox.map((email) => email.to)).toEqual(['hanako@example.com', TEST_OWNER_NOTIFICATION_EMAIL]);
+    expect(again.status).toBe(200);
+    expect(api.mailer.outbox).toHaveLength(sent);
+  });
 });
 
 describe('the cart, once the order is paid', () => {

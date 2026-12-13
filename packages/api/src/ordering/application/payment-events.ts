@@ -16,6 +16,7 @@ import type { OrderPageUrls } from '../domain/order-page-urls';
 import type { PaymentEvent, Payments } from '../domain/payments';
 import { endCheckout } from './checkout';
 import { newOrderNoticeEmail, orderConfirmationEmail, refundFailureNoticeEmail } from './order-emails';
+import { withSentEmail } from './sent-emails';
 
 /**
  * How many times an event is applied again, the order read anew, when
@@ -152,8 +153,10 @@ async function paymentRefunded(
  * the refunds as the payment service has them now, read after the order,
  * whatever the order of the reports: the refunded amount (less, once one
  * failed) and each failed refund, once. Then the owner is told of each
- * failed refund not told yet, to refund the customer another way; if an
- * email cannot be sent, the rest wait for the event to be delivered again.
+ * failed refund not told yet, and what to do: refund the customer another
+ * way, or, while the order is being cancelled, deal with the cause and
+ * continue the cancellation. If an email cannot be sent, the rest wait for
+ * the event to be delivered again.
  * The order's status and stock stay as they are.
  */
 async function refundsChanged(
@@ -243,9 +246,7 @@ async function sendPaidOrderEmails(deps: Deps, paid: Order): Promise<PaymentEven
         return 'try_again';
       }
     }
-    const stored = await deps.orders.update({ ...order, sentEmails: [...order.sentEmails, kind] });
-    if (stored === 'stale') throw new Error(`Order ${order.id} changed while its emails were sent`);
-    order = stored;
+    order = await withSentEmail(deps, order, kind);
   }
   return 'done';
 }

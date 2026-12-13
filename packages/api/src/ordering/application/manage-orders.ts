@@ -15,6 +15,7 @@ import {
 } from '../domain/order';
 import type { OrderPageUrls } from '../domain/order-page-urls';
 import { shippingNoticeEmail } from './order-emails';
+import { withSentEmail } from './sent-emails';
 import { orderPageView, type OrderPageView } from './order-page';
 
 export { CARRIERS, ORDER_STATUSES } from '../domain/order';
@@ -175,9 +176,7 @@ async function withShippingNotice(deps: ShippingDeps, order: Order): Promise<Ord
     console.error('Sending an email about an order failed', { orderId: order.id, email: 'shipping_notice', error });
     return order;
   }
-  const stored = await deps.orders.update({ ...order, sentEmails: [...order.sentEmails, 'shipping_notice'] });
-  if (stored === 'stale') throw new Error(`Order ${order.id} changed while its shipping notice was sent`);
-  return stored;
+  return withSentEmail(deps, order, 'shipping_notice');
 }
 
 export type ResolveRefundFailures = (command: {

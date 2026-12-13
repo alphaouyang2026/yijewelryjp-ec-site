@@ -150,7 +150,8 @@ export function createInMemoryPayments(): InMemoryPayments {
       if (behaviour === 'refuses' || left <= 0) return refundInFullOf(paid.refunds, total.yen) ?? 'refused';
       paid.refunds.push({ id: refundId(), amount: left, status: behaviour === 'pends' ? 'pending' : 'succeeded', orderId });
       if (behaviour === 'times_out') return 'processing';
-      return refundInFullOf(paid.refunds, total.yen) ?? 'refused';
+      // A refund was made, so it is never refused.
+      return refundInFullOf(paid.refunds, total.yen) ?? 'processing';
     },
     async refundState({ checkoutSessionId }) {
       if (failNext.refundState) {

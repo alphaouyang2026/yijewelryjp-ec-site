@@ -299,11 +299,17 @@ describe('the shipping notice', () => {
   /**
    * A customer checks out a ring in `locale` and pays; the owner ships it by
    * Yamato as 1234-5678-9012 (the answer in `answerIn`), the mail service
-   * failing the notice if asked. The emails shipping it sent.
+   * failing the notice if asked, or `whileNotice` happening as it is sent.
+   * The emails shipping it sent.
    */
   async function shipped(
     owner: Owner,
-    { locale = 'ja', answerIn = 'ja', failNotice = false }: { locale?: Locale; answerIn?: Locale; failNotice?: boolean } = {},
+    {
+      locale = 'ja',
+      answerIn = 'ja',
+      failNotice = false,
+      whileNotice,
+    }: { locale?: Locale; answerIn?: Locale; failNotice?: boolean; whileNotice?: (sessionId: string) => unknown } = {},
   ) {
     const { order, token, session } = await checkedOut(api, { locale });
     await deliver(api, api.payments.pay(session.id));
@@ -314,6 +320,7 @@ describe('the shipping notice', () => {
     assert(opened.status === 200);
     const sentBefore = api.mailer.outbox.length;
     if (failNotice) api.mailer.failNextSend({ to: 'hanako@example.com' });
+    if (whileNotice) api.mailer.whileSendingNext(() => whileNotice(session.id));
     const res = await owner.client.api.admin.orders[':orderNumber'].shipment.$post(
       {
         param: { orderNumber: order },
@@ -378,6 +385,21 @@ describe('the shipping notice', () => {
       query: { locale: 'ja' },
     });
     expect(await opened.json()).toMatchObject({ status: 'shipped', shippingNoticeSent: false });
+  });
+
+  test('the payment service reports a refund just as the notice goes: the notice is recorded all the same, and not sent again', async () => {
+    const owner = await api.owner();
+
+    const { order, res, emails } = await shipped(owner, {
+      whileNotice: (sessionId) => deliver(api, api.payments.refundOnDashboard(sessionId, 1_000)),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: 'shipped', refundedYen: 1_000, shippingNoticeSent: true });
+    expect(emails).toHaveLength(1);
+    const sentBefore = api.mailer.outbox.length;
+    expect(await (await sendNoticeAgain(owner, order)).json()).toMatchObject({ shippingNoticeSent: true });
+    expect(api.mailer.outbox).toHaveLength(sentBefore);
   });
 
   test('the owner sends a notice that could not be sent again, once', async () => {

@@ -9,13 +9,13 @@ import {
   isCancelling,
   startCancellation,
   type Order,
-  type OrderEmail,
   type OrderRepository,
 } from '../domain/order';
 import type { OrderPageUrls } from '../domain/order-page-urls';
 import type { Payments } from '../domain/payments';
 import { adminOrderView, type AdminOrderView } from './manage-orders';
 import { cancellationNoticeEmail } from './order-emails';
+import { withSentEmail } from './sent-emails';
 
 /**
  * How many times a write is made again, the order read anew, when something
@@ -203,23 +203,4 @@ async function withCancellationNotice(
     return order;
   }
   return withSentEmail(deps, order, 'cancellation_notice');
-}
-
-/**
- * `order` once it records the email `kind` as sent, read anew on a conflict
- * (the payment service's report of the refund may come at the same moment).
- * If it cannot be recorded, the email may go again later (logged).
- */
-async function withSentEmail(deps: Pick<Deps, 'orders'>, order: Order, kind: OrderEmail): Promise<Order> {
-  let current = order;
-  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    const stored = await deps.orders.update({ ...current, sentEmails: [...current.sentEmails, kind] });
-    if (stored !== 'stale') return stored;
-    const latest = await deps.orders.byId(order.id);
-    if (!latest) throw new Error(`Order ${order.id} disappeared while its email was recorded`);
-    if (latest.sentEmails.includes(kind)) return latest;
-    current = latest;
-  }
-  console.error('Could not record an email sent about an order', { orderId: order.id, email: kind });
-  return current;
 }
