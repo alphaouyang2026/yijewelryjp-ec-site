@@ -190,7 +190,7 @@ Stripe 用 webhook 通知付款结果，API 校验签名后处理；顾客付款
 - **付款完成**（`checkout.session.completed`）：订单从待付款变为已付款，保存顾客在付款页填写的邮箱、电话和收货地址；锁定的库存转为已售（在库数和锁定数都减去购买数量），两者在一个事务里。然后发送两封邮件。
 - **付款页过期**（`checkout.session.expired`）：订单过期，释放锁定的库存。顾客从付款页返回时已经取消的订单，收到这个通知时什么都不改。
 - **退款**（`charge.refunded`，部分退款和全额退款都会发送）：订单记录这笔付款到目前为止的已退款金额（Charge 的 `amount_refunded`），状态和库存不变。金额只增不减：重复投递或迟到的旧通知报的金额不比订单上的大，什么都不改（[ADR 0011](docs/adr/0011-refund-events.md)）。订单号来自 Charge 的 metadata；没有订单号的 Charge 和不存在的订单都忽略（返回 200）。订单上已有退款失败记录时，改为按下一条读取 Stripe 的退款列表。
-- **退款失败**（`refund.failed`，卡的退款可能先成功、后来才失败）：订单号来自退款的 metadata（网站自己做的退款），没有时读取这笔退款的 Charge。订单按 Stripe 当前的退款列表记录：已退款金额改为失败以外的退款合计（会减少），每笔失败的退款按退款 ID 记一次（金额、原因、记录时间）；状态和库存不变。然后给店主发日文的退款失败通知（地址同新订单通知），发送失败时 503，Stripe 重投时补发。读取 Stripe 失败时 500，Stripe 也会重投（[ADR 0012](docs/adr/0012-order-cancellation-and-refund-failures.md)）。
+- **退款失败**（`refund.failed`，卡的退款可能先成功、后来才失败）：订单号来自退款的 metadata（网站自己做的退款），没有时读取这笔退款的 Charge。订单按 Stripe 当前的退款列表记录：已退款金额改为失败和取消以外的退款合计（会减少），每笔失败的退款按退款 ID 记一次（金额、原因、记录时间）；状态和库存不变。然后给店主发日文的退款失败通知（地址同新订单通知），发送失败时 503，Stripe 重投时补发。读取 Stripe 失败时 500，Stripe 也会重投（[ADR 0012](docs/adr/0012-order-cancellation-and-refund-failures.md)）。
 - **重复投递和不符合状态的通知：** Stripe 可能把同一个通知投递多次。订单和库存只按订单当前的状态变化一次：已付款的订单不会再次付款，也不会过期；已过期的订单不会再付款。店主已经发货的订单收到重投的付款通知时，状态和库存不变，照样补发没发出的下单确认和新订单通知。不符合订单状态的通知记录日志后忽略（返回 200）。其他类型的事件直接返回 200。
 - **邮件：** 下单确认发给顾客（用下单时的语言：日、中、英），新订单通知发给店主（日语，地址是部署设置的 `OWNER_NOTIFICATION_EMAIL`，不设置时不发）。都是 HTML 和纯文本两部分，内容有商品、规格、单价、数量、小计、运费、合计、其中消费税（floor(合计 × 10 / 110)）、收货地址；顾客的邮件附订单页链接，店主的通知附顾客的邮箱、电话和语言。订单上记录已经发出的邮件：某封发送失败时 API 返回 503，Stripe 再投递时只补发没发出的那封，已经发出的不会再发。
 - **感谢页：** 付款确认到达之前显示「確認中」，每 3 秒重新查询一次，最多 1 分钟；确认后显示「お支払い済み」和订单页的链接。
@@ -237,7 +237,7 @@ Stripe 用 webhook 通知付款结果，API 校验签名后处理；顾客付款
 | `GET /api/admin/orders/:orderNumber?locale=…` | 一个订单：和订单页相同的内容，加上下单时的语言、顾客的邮箱和电话、发货通知是否已发出、取消是否进行中（`cancelling`）、取消通知是否已发出、没能退回在库数的行（`unreturnedLines`）、已退款金额（`refundedYen`，没有退款时为 0）、退款失败记录（`refundFailures`：金额、原因、记录和处理时间）、版本号。不存在时 404 |
 | `POST /api/admin/orders/:orderNumber/shipment?locale=…` | 标记发货：`{ version, carrier, carrierName?, trackingNumber }`，快递公司是 `yamato`、`sagawa`、`japan_post` 或 `other`（`other` 时 `carrierName` 必填）。只有已付款的订单可以发货，其他状态 409 `invalid_status_transition`；版本不对 409 `stale_version`；输入不合格 400 `invalid_input`。返回发货后的订单，文字用请求的语言 |
 | `POST /api/admin/orders/:orderNumber/shipping-notice?locale=…` | 重新发送没能发出的发货通知；已经发出的不会再发。返回订单（文字用请求的语言），这次也没发出时 `shippingNoticeSent` 仍是 `false`，后台提示发送失败。未发货的订单 409 `invalid_status_transition` |
-| `POST /api/admin/orders/:orderNumber/cancellation?locale=…` | 取消订单并全额退款，或继续进行中的取消：`{ version }`。已取消时 200 和订单；退款还在处理中或结果不明时 202 和订单（`cancelling: true`，之后用同一个接口继续）；Stripe 拒绝退款时 502 `refund_refused`（订单仍是已付款）。只有已付款的订单可以取消，其他状态 409 `invalid_status_transition`；版本不对 409 `stale_version` |
+| `POST /api/admin/orders/:orderNumber/cancellation?locale=…` | 取消订单并全额退款，或继续进行中的取消：`{ version }`。已取消时 200 和订单；退款还在处理中、结果不明或读不到 Stripe 时，以及提交前发现新的退款失败时，202 和订单（`cancelling: true`，之后用同一个接口继续）；Stripe 拒绝退款时 502 `refund_refused`（订单仍是已付款）。只有已付款的订单可以取消，其他状态 409 `invalid_status_transition`；版本不对 409 `stale_version` |
 | `POST /api/admin/orders/:orderNumber/cancellation-notice?locale=…` | 重新发送没能发出的取消通知；已经发出的不会再发。未取消的订单 409 `invalid_status_transition` |
 | `POST /api/admin/orders/:orderNumber/refund-failures/resolution?locale=…` | 店主用其他方式退款后，把退款失败标记为已处理：`{ version }`。版本不对 409 `stale_version`；取消中的订单 409 `invalid_status_transition`（继续取消，取消完成时自动标为已处理）；没有未处理的记录时什么都不改，返回 200 |
 

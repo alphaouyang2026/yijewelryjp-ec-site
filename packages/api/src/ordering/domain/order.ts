@@ -93,7 +93,9 @@ export type FailedRefund = { readonly refundId: string; readonly amount: Money; 
 
 /**
  * A failed refund the order records: the owner is told (`ownerNotified`) and
- * refunds the customer another way, then marks it resolved.
+ * refunds the customer another way, then marks it resolved; or, while the
+ * order is being cancelled, deals with the cause and continues the
+ * cancellation, which resolves it once the order is cancelled.
  */
 export type RefundFailure = FailedRefund & {
   readonly recordedAt: Date;

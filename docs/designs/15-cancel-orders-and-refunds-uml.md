@@ -105,7 +105,7 @@ classDiagram
     PaymentEventHandler ..> Mailer
 ```
 
-序列图的参与者使用类图名称。`CancellationOperation` 随 `Order` 保存，作为消息中的数据传递。退款 adapter 核对 Stripe 的当前退款状态，订单模块决定何时取消与退库。每组 `updateIn` 和库存写入使用一个新的 `UnitOfWork`，由 `commit()` 一次提交。
+序列图的参与者使用类图名称。`CancellationOperation` 随 `Order` 保存，作为消息中的数据传递。退款 adapter 核对 Stripe 的当前退款状态，订单模块决定何时取消与退库。只写订单的修改（写入和移除取消标记、记录邮件）用 `update`，以订单版本为条件。取消与退库一起写，每次尝试用一个新的 `UnitOfWork`，`updateIn` 和库存写入由 `commit()` 一次提交。
 
 ## 序列图 · 店主取消与发货竞争
 
@@ -132,21 +132,20 @@ sequenceDiagram
         Routes-->>UI: HTTP 404 或 409，按错误码提示
     end
     opt 订单上还没有取消标记
-        Cancel->>Orders: updateIn(Tx, Order 带 CancellationOperation)
-        Cancel->>Tx: commit()，只写订单
+        Cancel->>Orders: update(Order 带 CancellationOperation)，以订单版本为条件，只写订单
         break 发货先提交或其他版本冲突
-            Tx-->>Cancel: conflict
+            Orders-->>Cancel: stale
             Cancel-->>Routes: stale
             Routes-->>UI: HTTP 409 stale_version
         end
-        Tx-->>Cancel: committed
+        Orders-->>Cancel: 写入后的 Order
     end
 
     opt 另一个请求用最新订单版本尝试发货
         Routes->>Ship: request(orderNumber, version, shipment)
         Ship->>Orders: byId(orderNumber)
         Orders-->>Ship: Order，带取消标记
-        Ship-->>Routes: 拒绝发货
+        Ship-->>Routes: invalid_status_transition（HTTP 409）
     end
 
     Cancel->>Pay: refundInFull(checkoutSessionId, orderId, total)
@@ -156,6 +155,10 @@ sequenceDiagram
             break 订单已是 cancelled，另一个请求已提交
                 Cancel-->>Routes: cancelled，带通知状态
                 Routes-->>UI: HTTP 200 cancelled
+            end
+            break 取消标记已不在（另一个请求因 Stripe 拒绝退款移除了它）
+                Cancel-->>Routes: stale
+                Routes-->>UI: HTTP 409 stale_version
             end
             break 订单上新增了退款失败记录
                 Cancel-->>Routes: processing，不提交
@@ -169,7 +172,7 @@ sequenceDiagram
         alt 提交成功或重读确认已提交
             Cancel->>Mail: send(订单语言的取消与退款通知)
             opt 发送成功
-                Cancel->>Orders: update(Order)，记录 sentEmails
+                Cancel->>Orders: update(Order)，记录 sentEmails，版本冲突时重读再写
             end
             Cancel-->>Routes: cancelled，带通知状态
             Routes-->>UI: HTTP 200 cancelled
@@ -182,9 +185,11 @@ sequenceDiagram
         Cancel-->>Routes: processing
         Routes-->>UI: HTTP 202，显示继续取消
     else refused
-        Cancel->>Orders: updateIn(Tx, Order 移除取消标记)
-        Cancel->>Tx: commit()，订单仍为 paid
-        Cancel-->>Routes: refund_refused，移除未确认时返回 processing
+        loop 在限额内重读订单，处理版本冲突
+            Cancel->>Orders: byId(orderNumber)
+            Cancel->>Orders: update(Order 移除取消标记)，以订单版本为条件，订单仍为 paid
+        end
+        Cancel-->>Routes: refund_refused，重试用完仍未移除时返回 processing
         Routes-->>UI: HTTP 502，或 HTTP 202 等待继续处理
     end
 ```
@@ -204,21 +209,24 @@ sequenceDiagram
     Cancel->>Pay: refundInFull(checkoutSessionId, orderId, total)
     Pay->>Stripe: 读取 Checkout Session，取得原付款
     Pay->>Stripe: 按付款列出已有退款
-    alt succeeded 的退款合计达到订单合计
+    alt 读取时连不上、5xx 或限流
+        Pay-->>Cancel: processing，下次重新列出退款核对
+    else succeeded 的退款合计达到订单合计
         Pay-->>Cancel: fully_refunded
     else 有 pending 或 requires_action 的退款
         Pay-->>Cancel: processing
     else 不足，且没有处理中的退款
         Pay->>Stripe: 创建退款，不带 amount，用新幂等键，metadata 带订单号
-        alt succeeded
-            Pay-->>Cancel: fully_refunded
-        else pending 或 requires_action
-            Pay-->>Cancel: processing
-        else 超时、网络错误或 5xx
-            Pay-->>Cancel: processing，下次重新列出退款核对
-        else 明确拒绝
+        alt 创建成功
+            Pay->>Stripe: 再次列出退款（期间可能有别的退款）
+            Pay-->>Cancel: 按前两条判断，都不符合时返回 processing，不返回 refused
+        else 明确拒绝（请求无效或卡被拒）
             Pay->>Stripe: 再次列出退款
             Pay-->>Cancel: 按前两条判断，都不符合时返回 refused
+        else 密钥无效或权限不足
+            Pay-->>Cancel: 抛出错误（HTTP 500）
+        else 其他错误（超时、网络错误、5xx、限流等）
+            Pay-->>Cancel: processing，下次重新列出退款核对
         end
     end
 ```
@@ -252,7 +260,7 @@ sequenceDiagram
         opt 尚未记录发送成功
             Cancel->>Mail: send(订单语言的取消与退款通知)
             opt 发送成功
-                Cancel->>Orders: update(Order)，记录 sentEmails
+                Cancel->>Orders: update(Order)，记录 sentEmails，版本冲突时重读再写
             end
         end
         Cancel-->>Routes: 通知发送结果
@@ -296,8 +304,8 @@ sequenceDiagram
                 Handler->>Orders: update(Order)，以订单版本为条件
             end
         end
-        Handler-->>Webhook: 已处理、无需更新或请求重投
-        Webhook-->>Stripe: 成功或跳过返回 200，失败返回 5xx
+        Handler-->>Webhook: 已处理或无需更新
+        Webhook-->>Stripe: HTTP 200，重试用完仍版本冲突时 5xx
     else refund.failed，或订单已有退款失败记录的 charge.refunded
         loop 在限额内处理订单版本冲突
             Handler->>Orders: byId(orderNumber)
