@@ -385,6 +385,26 @@ classDiagram
         +quantity: number
     }
 
+    class StoreSettingsItem {
+        <<item>>
+        +pk: STORE
+        +sk: SETTINGS
+        +shippingFeeYen: number
+        +freeShippingThresholdYen: number
+        +contactEmail: string 可选
+        +ownerNoticeLocale: Locale
+        +tokushoho: TokushohoInfo
+        +version: number
+    }
+    class PolicyPageItem {
+        <<item>>
+        +pk: STORE
+        +sk: POLICY#种类
+        +body: LocalizedText Markdown
+        +updatedAt: ISO 8601
+        +version: number
+    }
+
     ProductItem "1" *-- "1..*" VariantItem
     ProductItem "1" *-- "0..*" PhotoItem
     OrderItem "1" *-- "1..*" OrderLineItem
@@ -412,6 +432,7 @@ classDiagram
 | 修改商品 | PutItem 整条 item | 版本号等于读到的值，或 item 没有版本号 |
 | 修改类别名称 | UpdateItem `name` | 同上 |
 | 调整类别顺序 | 一个事务，每个类别 UpdateItem `position` | 每个类别的版本号 |
+| 保存店铺设置、政策页面 | PutItem 整条 item | 第一次保存：`attribute_not_exists(pk)`；之后：版本号等于读到的值 |
 | 开始结账 | 一个事务：Put 新订单 + Put 每个商品（锁定库存） | 订单号不存在；商品版本号 |
 | 付款、付款页过期、取消结账 | 一个事务：Put 订单 + Put 每个商品 | 订单版本号；商品版本号 |
 | 取消订单（全额退款确认后） | 一个事务：Put 订单 + Put 每个商品（退回库存） | 订单版本号；商品版本号 |

@@ -100,6 +100,26 @@ test('the API’s errors show next to each field, and what the owner typed stays
   expect(screen.getByRole('textbox', { name: '所在地（地址）' })).toHaveAccessibleDescription('太长了。');
 });
 
+test('an amount that is no number is sent as typed, and a blank one as missing, for the API to say what is wrong', async () => {
+  const requests: Request[] = [];
+  server.use(
+    mockApi.adminSession(ownerSession),
+    mockApi.adminSettings(storeSettings),
+    mockApi.adminEditSettings({ status: 409, body: { error: 'stale_version' } }, requests),
+  );
+  const user = userEvent.setup();
+  renderRoute('/admin/settings');
+  const fee = await screen.findByRole('textbox', { name: '国内送料（税込・円）' });
+
+  await user.clear(fee);
+  await user.type(fee, '1,000');
+  await user.clear(screen.getByRole('textbox', { name: '送料無料になる金額（税込・円）' }));
+  await user.click(screen.getByRole('button', { name: '保存する' }));
+
+  await screen.findByRole('alert');
+  expect(await requests[0]?.json()).toMatchObject({ shippingFeeYen: '1,000', freeShippingThresholdYen: null });
+});
+
 test('settings changed elsewhere are not overwritten: the owner loads the latest', async () => {
   let current = storeSettings;
   server.use(

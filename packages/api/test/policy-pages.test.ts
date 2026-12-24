@@ -119,6 +119,21 @@ describe('the Markdown of a policy page', () => {
     expect(await rendered('~~返品不可~~')).toBe('<p><s>返品不可</s></p>\n');
   });
 
+  test.each([
+    ['**送料（税込）**は800円です。', '<strong>送料（税込）</strong>は800円です。'],
+    ['返品は**30日以内（未使用）**に限ります', '返品は<strong>30日以内（未使用）</strong>に限ります'],
+    ['请看**“退货”**部分', '请看<strong>“退货”</strong>部分'],
+  ])('%s is bold though no space follows its punctuation', async (source, html) => {
+    expect(await rendered(source)).toBe(`<p>${html}</p>\n`);
+  });
+
+  test('phone numbers can be links, and table columns keep their alignment', async () => {
+    const html = await rendered('[電話](tel:0312345678)\n\n| 日数 |\n| ---: |\n| 1 |');
+
+    expect(html).toContain('<a href="tel:0312345678">電話</a>');
+    expect(html).toContain('<td style="text-align:right">1</td>');
+  });
+
   test('HTML shows as the text the owner typed', async () => {
     expect(await rendered('本文 <script>alert(1)</script>')).toBe('<p>本文 &lt;script&gt;alert(1)&lt;/script&gt;</p>\n');
   });

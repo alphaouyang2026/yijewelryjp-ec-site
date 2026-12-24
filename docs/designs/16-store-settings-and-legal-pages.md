@@ -17,7 +17,8 @@
 - 运费设为 0 时，对外的门槛也按 0 处理，避免页面提示“再买多少免运费”。
 - 特商法接口每项返回 `{ item, heading, text }`，标题也由 API 给出。
 - Markdown 的 `#`、`##`、`###` 各降一级，最低到 `h4`（`####` 及以下都是 `h4`）；保留店主输入的换行。
-- 白名单多了删除线 `s` 和有序列表的 `start`，否则划掉的文字会像仍然有效，中断后继续的条款会重新从 1 编号。
+- 白名单多了删除线 `s`、有序列表的 `start`、表格列的对齐和 `tel:` 链接，否则划掉的文字会像仍然有效，中断后继续的条款会重新从 1 编号，电话链接点了没反应。
+- 加了 `markdown-it-cjk-friendly`：Markdown 的标准规则下，`**送料（税込）**は` 这样标点后面紧跟文字的强调不生效，会显示出星号。
 - 没有联系邮箱时，首页不显示咨询一栏。
 - 金额和邮箱各有自己的字段错误码：`amount_too_high`、`invalid_email`。
 
@@ -109,7 +110,7 @@ type PolicyPage = { kind: PolicyKind; body: LocalizedText; updatedAt?: Date; ver
 
 ## API
 
-公开路由，缓存规则同商品目录（`PUBLIC_CATALOG_CACHE`）：
+公开路由，缓存规则同商品目录（`PUBLIC_CACHE`）：
 
 | 路由 | 返回 |
 | --- | --- |

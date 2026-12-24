@@ -38,6 +38,13 @@ describe('before the owner saves any settings', () => {
     expect(await res.json()).toEqual({ shippingFeeYen: 800, freeShippingThresholdYen: 20_000, contactEmail: null });
   });
 
+  test('the tokushoho notice and the policy pages are cached as long', async () => {
+    for (const path of ['/api/tokushoho', '/api/policies/terms?locale=ja']) {
+      const res = await api.request(path);
+      expect(res.headers.get('cache-control')).toBe('public, max-age=60, stale-while-revalidate=30');
+    }
+  });
+
   test('the tokushoho notice has only what the site states by itself', async () => {
     expect(await tokushoho(api)).toEqual([
       ['販売価格', '各商品ページに税込価格で表示'],
@@ -114,6 +121,24 @@ describe('saving the settings', () => {
       ],
     });
     expect(await adminSettings(owner)).toEqual(before);
+  });
+
+  test('an amount that is no number is refused as such, not as missing', async () => {
+    const owner = await api.owner();
+
+    const res = await editSettings(owner, {
+      shippingFeeYen: '1,000' as unknown as number,
+      freeShippingThresholdYen: Number.NaN,
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'invalid_input',
+      fields: [
+        { path: 'shippingFeeYen', code: 'non_negative_integer' },
+        { path: 'freeShippingThresholdYen', code: 'required' },
+      ],
+    });
   });
 
   test('a change made from an outdated version is refused, for the first save too', async () => {

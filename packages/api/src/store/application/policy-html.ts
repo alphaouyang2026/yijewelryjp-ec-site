@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import cjkFriendly from 'markdown-it-cjk-friendly';
 import sanitizeHtml from 'sanitize-html';
 
 /**
@@ -13,7 +14,9 @@ export function policyHtml(source: string): string {
   return sanitizeHtml(markdown.render(source), ALLOWED);
 }
 
-const markdown = new MarkdownIt({ html: false, breaks: true });
+// By Markdown's own rules, **（税込）** right before a kana or a Chinese
+// character is not bold but shows its asterisks; cjkFriendly makes it bold.
+const markdown = new MarkdownIt({ html: false, breaks: true }).use(cjkFriendly);
 
 const ALLOWED: sanitizeHtml.IOptions = {
   allowedTags: [
@@ -21,8 +24,10 @@ const ALLOWED: sanitizeHtml.IOptions = {
     'table', 'thead', 'tbody', 'tr', 'th', 'td',
   ],
   // A list that goes on after a paragraph keeps its number, which clauses are referred to by.
-  allowedAttributes: { a: ['href', 'rel'], ol: ['start'] },
-  allowedSchemes: ['http', 'https', 'mailto'],
+  allowedAttributes: { a: ['href', 'rel'], ol: ['start'], th: ['style'], td: ['style'] },
+  // A table column's alignment.
+  allowedStyles: { '*': { 'text-align': [/^(left|center|right)$/] } },
+  allowedSchemes: ['http', 'https', 'mailto', 'tel'],
   allowProtocolRelative: false,
   transformTags: {
     // The page's title is its h1, so the text's headings start one level down.

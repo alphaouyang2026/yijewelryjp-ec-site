@@ -8,21 +8,26 @@ export type TokushohoItem = { item: NoticeItem; heading: string; text: string };
 /** The items the owner supplies, and those the site states by itself, so they always match what it does. */
 type NoticeItem = OwnerSuppliedItem | 'price' | 'shipping';
 
-/** Each item's heading, in the notice's order. The notice is in Japanese in every locale. */
-const HEADINGS: [NoticeItem, string][] = [
-  ['sellerName', '販売業者'],
-  ['representative', '運営統括責任者'],
-  ['address', '所在地'],
-  ['phone', '電話番号'],
-  ['contactEmail', 'メールアドレス'],
-  ['price', '販売価格'],
-  ['shipping', '送料'],
-  ['extraCharges', '商品代金以外の必要料金'],
-  ['paymentMethods', '支払方法'],
-  ['paymentTiming', '支払時期'],
-  ['deliveryTiming', '引渡時期'],
-  ['returns', '返品・交換・キャンセル'],
-];
+/**
+ * Each item's heading, in the notice's order. The notice is in Japanese in
+ * every locale. A Record, so type checking fails if it leaves out an item.
+ */
+const HEADINGS: Record<NoticeItem, string> = {
+  sellerName: '販売業者',
+  representative: '運営統括責任者',
+  address: '所在地',
+  phone: '電話番号',
+  contactEmail: 'メールアドレス',
+  price: '販売価格',
+  shipping: '送料',
+  extraCharges: '商品代金以外の必要料金',
+  paymentMethods: '支払方法',
+  paymentTiming: '支払時期',
+  deliveryTiming: '引渡時期',
+  returns: '返品・交換・キャンセル',
+};
+
+const NOTICE_ITEMS = Object.keys(HEADINGS) as NoticeItem[];
 
 export type GetTokushoho = () => Promise<{ items: TokushohoItem[] }>;
 
@@ -40,7 +45,7 @@ export function getTokushoho(deps: StoreSettingsDeps): GetTokushoho {
       shipping: shippingText(effectiveShippingRates(settings.shippingRates)),
     };
     return {
-      items: HEADINGS.map(([item, heading]) => ({ item, heading, text: texts[item] })).filter(({ text }) => text !== ''),
+      items: NOTICE_ITEMS.map((item) => ({ item, heading: HEADINGS[item], text: texts[item] })).filter(({ text }) => text !== ''),
     };
   };
 }

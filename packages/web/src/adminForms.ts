@@ -123,10 +123,15 @@ export function productValues(product: AdminProduct): ProductFormValues {
 }
 
 /**
- * A number as the owner typed it. A blank or non-numeric one becomes NaN, which JSON sends as
- * null, and the API answers 'required' or 'non_negative_integer' for it.
+ * A number as the owner typed it. A blank one becomes NaN, which JSON sends as null, and the API
+ * answers 'required'. Anything else that is no number, such as 1,000, is sent as the text it is,
+ * despite the type: the API then answers 'non_negative_integer'.
  */
-const numberAsTyped = (typed: string) => (typed.trim() === '' ? Number.NaN : Number(typed));
+function numberAsTyped(typed: string): number {
+  if (typed.trim() === '') return Number.NaN;
+  const number = Number(typed);
+  return Number.isNaN(number) ? (typed as unknown as number) : number;
+}
 
 /** The product's content as the API takes it, for creating (with the slug) or editing it. */
 export function productContent(values: ProductFormValues): Omit<NewProduct, 'slug'> {
