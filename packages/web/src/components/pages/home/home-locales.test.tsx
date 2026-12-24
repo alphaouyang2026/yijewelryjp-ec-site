@@ -15,20 +15,19 @@ const interfaceText = [
   {
     path: '/zh/',
     lang: 'zh-Hans',
-    announcement: '订单满¥[金额]即享日本国内免运费',
+    announcement: '订单满¥20,000即享日本国内免运费',
     categoriesNav: '商品分类',
     newArrivalsLink: '新品',
     cart: '购物车',
     guideNav: '购物指南',
     guideLinks: ['配送与退换货', '基于《特定商业交易法》的标示', '隐私政策', '使用条款'],
-    contact: '[邮箱地址]',
     newArrivalsSection: '新品',
     noNewArrivals: '新品正在筹备中，敬请期待。',
   },
   {
     path: '/en/',
     lang: 'en',
-    announcement: 'Free shipping within Japan on orders of ¥[amount] or more',
+    announcement: 'Free shipping within Japan on orders of ¥20,000 or more',
     categoriesNav: 'Categories',
     newArrivalsLink: 'New Arrivals',
     cart: 'Cart',
@@ -39,7 +38,6 @@ const interfaceText = [
       'Privacy Policy',
       'Terms of Use',
     ],
-    contact: '[email address]',
     newArrivalsSection: 'New Arrivals',
     noNewArrivals: 'New pieces are coming soon.',
   },
@@ -60,7 +58,7 @@ test.each(interfaceText)('$path shows the home page in its locale', async (text)
   const footer = screen.getByRole('contentinfo');
   const guide = within(footer).getByRole('navigation', { name: text.guideNav });
   expect(linkTexts(guide)).toEqual(text.guideLinks);
-  expect(within(footer).getByText(text.contact)).toBeInTheDocument();
+  expect(within(footer).getByRole('link', { name: 'contact@yijewelry.test' })).toBeInTheDocument();
 
   expect(document.documentElement).toHaveAttribute('lang', text.lang);
 });

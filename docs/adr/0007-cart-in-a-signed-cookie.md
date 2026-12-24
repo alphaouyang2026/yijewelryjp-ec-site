@@ -16,6 +16,8 @@ cookie 里只有顾客的选择，价格和可售数都不可信：API 每次返
 
 ## 运费：店铺设置的接缝，#16 之前用配置的默认值
 
+> #16 已完成：运费改为从店主编辑的店铺设置读取，见 [ADR 0013](0013-store-settings-and-policy-pages.md)。下文是当时的做法。
+
 运费和免运费门槛从店铺设置读取（`store/domain/store-settings.ts` 的 `StoreSettings`，订单上下文通过 `store` 的应用层查询拿到）。后台能编辑店铺设置之前（#16），生产用的实现 `configuredStoreSettings` 直接返回配置的值：默认运费 ¥800、门槛 ¥20,000（暂定，待店主确认），入口可以用环境变量 `SHIPPING_FEE_YEN`、`FREE_SHIPPING_THRESHOLD_YEN` 覆盖。它不是测试替身（ADR 0002），测试只是给它固定的值，让边界值测试写明金额。#16 换成 DynamoDB 上的实现，没设置时仍用同样的默认值；订单上下文和接口不变。"达到门槛免运费、没有可售的行时运费为零"这条规则在订单上下文的领域层，结账（#12）计算订单合计时沿用。
 
 ## Consequences

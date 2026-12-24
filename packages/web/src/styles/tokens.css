@@ -60,6 +60,7 @@
 
   /* Layout */
   --content-max-width: 1200px;
+  --reading-max-width: 800px; /* pages of text: the policy pages and the tokushoho notice */
   --gutter: var(--space-3);
   --section-spacing: var(--space-15);
   --tap-target: 44px;

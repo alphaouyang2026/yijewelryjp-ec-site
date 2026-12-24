@@ -18,7 +18,7 @@ import { LOCAL_PHOTO_BUCKET, LOCAL_PHOTO_CREDENTIALS, localPhotoBucket } from '.
 import type { Database } from './platform/dynamodb';
 import { createTable, localDynamoClient, waitForDynamoDbLocal } from './platform/dynamodb-local';
 import { systemClock } from './shared-kernel/clock';
-import { configuredStoreSettings, shippingRatesFromEnv } from './store/infrastructure/configured-store-settings';
+import { storeConfigFromEnv } from './store/infrastructure/store-config-from-env';
 
 // packages/web/vite.config.ts proxies /api to this port.
 const port = 8787;
@@ -53,10 +53,7 @@ const app = new Hono().use(logger()).route('/', localPhotoBucket()).route(
     // Relative URLs: the browser stays on the Vite dev server, which proxies /api here.
     adminIdentity: devAdminIdentity({ owner: devOwner, returnUrls: adminReturnUrls('') }),
     signedCookies: signedCookies(process.env.SESSION_SECRET ?? 'local-development-session-secret'),
-    storeSettings: configuredStoreSettings({
-      shippingRates: shippingRatesFromEnv(process.env),
-      ownerNotificationEmail: process.env.OWNER_NOTIFICATION_EMAIL ?? 'owner@localhost',
-    }),
+    storeConfig: storeConfigFromEnv({ OWNER_NOTIFICATION_EMAIL: 'owner@localhost', ...process.env }),
     // Stripe's test mode with a test key, and the Stripe CLI's signing secret for the events it
     // forwards; otherwise checkout goes straight to the thank-you page (README "本地结账").
     payments: process.env.STRIPE_SECRET_KEY

@@ -20,6 +20,13 @@ export type Variant = ProductDetail['variants'][number];
 /** A product photo as the store shows it: its URL, and its alt text in the page's locale. */
 export type ProductPhoto = ProductDetail['photos'][number];
 
+/** What every store page shows of the store settings: the shipping rates and the contact email. */
+export type StoreInfo = InferResponseType<typeof api.store.$get, 200>;
+/** The tokushoho notice (特定商取引法に基づく表記), in Japanese in every locale. */
+export type Tokushoho = InferResponseType<typeof api.tokushoho.$get, 200>;
+/** A policy page's text in the page's locale, or in Japanese without a translation: safe HTML, null until it is written. */
+export type PolicyPage = InferResponseType<(typeof api.policies)[':policy']['$get'], 200>;
+
 /** The customer's cart, its lines checked against the catalog, with the amounts the API computed. */
 export type Cart = InferResponseType<typeof api.cart.$get, 200>;
 export type CartLine = Cart['lines'][number];
@@ -56,10 +63,16 @@ export type Carrier = NonNullable<AdminOrder['shipment']>['carrier'];
 export type RefundFailureReason = AdminOrder['refundFailures'][number]['reason'];
 export type AdminCategory = AdminCategoryList['categories'][number];
 
+export type AdminStoreSettings = InferResponseType<typeof api.admin.settings.$get, 200>;
+export type StoreSettingsEdit = InferRequestType<typeof api.admin.settings.$put>['json'];
+export type AdminPolicyPage = InferResponseType<(typeof api.admin.policies)[':policy']['$get'], 200>;
+
 /** The answer (400) to an admin form with invalid fields: each field's error code, by its path in the request body. */
-export type InvalidInput = InferResponseType<typeof api.admin.products.$post, 400>;
+export type InvalidInput =
+  | InferResponseType<typeof api.admin.products.$post, 400>
+  | InferResponseType<typeof api.admin.settings.$put, 400>;
 export type FieldErrorCode = InvalidInput['fields'][number]['code'];
-/** The answer (409) to a change made from an outdated version of a product or category. */
+/** The answer (409) to a change made from an outdated version of what it changes. */
 export type StaleVersion = InferResponseType<(typeof api.admin.products)[':slug']['$put'], 409>;
 
 /** The header the admin's data-changing requests carry the session's CSRF token in. */

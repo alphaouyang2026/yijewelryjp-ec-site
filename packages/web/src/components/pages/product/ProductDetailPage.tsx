@@ -5,7 +5,7 @@ import { useLocale } from '../../../i18n/useLocale';
 import { PhotoGallery } from '../../organisms/PhotoGallery';
 import { ProductInfo, type AddToCartResult } from '../../organisms/ProductInfo';
 import { StoreLayout } from '../../templates/StoreLayout';
-import { useCartQuantity } from '../store/storeFrame';
+import { useStoreFrame } from '../store/storeFrame';
 import { useCartChange } from '../store/useCartChange';
 import styles from './ProductDetailPage.module.css';
 import type { productLoader } from './productLoader';
@@ -38,7 +38,7 @@ export function ProductDetailPage() {
   }
 
   return (
-    <StoreLayout categories={categories} cartQuantity={useCartQuantity()}>
+    <StoreLayout categories={categories} {...useStoreFrame()}>
       <div className={styles.page}>
         <div className={styles.photo}>
           <PhotoGallery key={product.slug} photos={product.photos} />

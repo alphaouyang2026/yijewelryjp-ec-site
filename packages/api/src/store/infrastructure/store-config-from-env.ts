@@ -1,29 +1,26 @@
 import { yen, type Money } from '../../shared-kernel/money';
-import { DEFAULT_SHIPPING_RATES, type ShippingRates, type StoreSettings } from '../domain/store-settings';
-
-/**
- * Store settings the entry point configures, which the owner cannot change:
- * the production adapter until the owner can edit the settings in the admin
- * (#16), whose settings will fall back to these.
- */
-export function configuredStoreSettings(settings: {
-  shippingRates: ShippingRates;
-  ownerNotificationEmail: string | undefined;
-}): StoreSettings {
-  return {
-    shippingRates: () => Promise.resolve(settings.shippingRates),
-    ownerNotifications: () => Promise.resolve({ email: settings.ownerNotificationEmail }),
-  };
-}
+import { DEFAULT_SHIPPING_RATES, type ShippingRates, type StoreConfig } from '../domain/store-settings';
 
 type Env = Readonly<Record<string, string | undefined>>;
+
+/**
+ * What the environment configures for the store: the shipping rates until the
+ * owner saves the store settings, and OWNER_NOTIFICATION_EMAIL, where the
+ * owner's notices go, if anywhere.
+ */
+export function storeConfigFromEnv(env: Env): StoreConfig {
+  return {
+    defaultShippingRates: shippingRatesFromEnv(env),
+    ownerNotificationEmail: env.OWNER_NOTIFICATION_EMAIL || undefined,
+  };
+}
 
 /**
  * The shipping rates the environment configures: SHIPPING_FEE_YEN and
  * FREE_SHIPPING_THRESHOLD_YEN, each a whole number of yen, with the default
  * for one that is not set. Throws on a value that is not a whole number of yen.
  */
-export function shippingRatesFromEnv(env: Env): ShippingRates {
+function shippingRatesFromEnv(env: Env): ShippingRates {
   return {
     fee: yenFromEnv(env, 'SHIPPING_FEE_YEN') ?? DEFAULT_SHIPPING_RATES.fee,
     freeShippingThreshold:

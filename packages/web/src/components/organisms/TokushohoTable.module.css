@@ -1,0 +1,46 @@
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: var(--line-width) solid var(--color-hairline);
+}
+
+.row {
+  border-bottom: var(--line-width) solid var(--color-hairline);
+}
+
+.heading,
+.text {
+  padding: var(--space-2) var(--space-1);
+  text-align: left;
+  vertical-align: top;
+}
+
+.heading {
+  width: 30%;
+  color: var(--color-graphite);
+  font-weight: var(--font-weight-medium);
+}
+
+/* The owner's line breaks, as in an address, are kept. */
+.text {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* On phones, each heading sits above its text. */
+@media (max-width: 767px) {
+  .row,
+  .heading,
+  .text {
+    display: block;
+    width: 100%;
+  }
+
+  .heading {
+    padding-bottom: 0;
+  }
+
+  .text {
+    padding-top: 0;
+  }
+}

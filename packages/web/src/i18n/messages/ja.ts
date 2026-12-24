@@ -1,3 +1,4 @@
+import type { PolicyKind, TokushohoField } from '@yi/api';
 import type { Carrier, CartNotice, CheckoutOrder, FieldErrorCode, OrderStatus, RefundFailureReason } from '../../api';
 
 /**
@@ -5,12 +6,12 @@ import type { Carrier, CartNotice, CheckoutOrder, FieldErrorCode, OrderStatus, R
  * zh.ts and en.ts must have exactly the same keys, or type checking fails.
  *
  * `…Label` entries are the design's English labels, which stay in English in
- * every locale. Bracketed text is a placeholder for facts the store settings
- * will supply.
+ * every locale. Bracketed text is a placeholder for copy the owner is to supply.
  */
 export const ja = {
   announcement: {
-    freeShipping: '¥[金額]以上のご購入で、国内送料無料',
+    freeShipping: (threshold: string) => `${threshold}以上のご購入で、国内送料無料`,
+    alwaysFreeShipping: '国内送料無料',
   },
   header: {
     categoriesNav: 'カテゴリー',
@@ -27,14 +28,9 @@ export const ja = {
     tagline: '[ブランドの一言紹介]',
     guideNav: 'ショッピングガイド',
     guideLabel: 'GUIDE',
-    shippingReturns: '配送・返品について',
-    tokushoho: '特定商取引法に基づく表記',
-    privacy: 'プライバシーポリシー',
-    terms: '利用規約',
     categoriesNav: 'カテゴリー（フッター）',
     categoriesLabel: 'CATEGORY',
     contactLabel: 'CONTACT',
-    contactEmail: '[メールアドレス]',
     copyrightSign: '©',
     pricesIncludeTax: '表示価格はすべて税込です',
   },
@@ -70,11 +66,14 @@ export const ja = {
     categoriesLabel: 'Category',
     categoriesTitle: 'カテゴリーから探す',
     shippingTitle: '配送について',
-    shippingText: '国内送料 ¥[送料]。¥[金額]以上のご購入で送料無料。',
+    shippingText: (fee: string, threshold: string) => `国内送料 ${fee}。${threshold}以上のご購入で送料無料。`,
+    shippingAlwaysFree: '国内送料は無料です。',
+    /** When the store settings could not be read. */
+    shippingUnknown: '日本国内にお届けします。送料はカートでご確認いただけます。',
     paymentTitle: '安心のお支払い',
     paymentText: 'クレジットカード・Apple Pay・Google Pay に対応。カード情報は当店のサーバーを通りません。',
     contactTitle: 'お問い合わせ',
-    contactText: 'サイズやお手入れのご相談は [メールアドレス] まで。',
+    contactText: (email: string) => `サイズやお手入れのご相談は ${email} まで。`,
   },
   productList: {
     allLabel: 'All Items',
@@ -177,6 +176,22 @@ export const ja = {
     carrier: '配送業者',
     trackingNumber: '伝票番号',
   },
+  tokushohoPage: {
+    label: 'Legal',
+    title: '特定商取引法に基づく表記',
+  },
+  policyPage: {
+    label: 'Policy',
+    titles: {
+      'shipping-returns': '配送・返品について',
+      privacy: 'プライバシーポリシー',
+      terms: '利用規約',
+    } satisfies Record<PolicyKind, string>,
+    pending: 'ただいま準備中です。',
+    /** Above a translation; the Japanese page itself never shows these. */
+    translationNote: 'この翻訳は参考です。日本語版が正式な内容となります。',
+    japaneseVersion: '日本語版を見る',
+  },
   notFound: {
     title: 'ページが見つかりません',
     text: 'お探しのページは、移動または削除された可能性があります。',
@@ -205,7 +220,6 @@ export const ja = {
       settings: 'ショップ設定',
     },
     welcome: 'メニューから管理する項目を選んでください。',
-    comingSoon: 'この画面は準備中です。',
     signedInAs: 'ログイン中',
     signOut: 'ログアウト',
     signInFailed: {
@@ -407,12 +421,54 @@ export const ja = {
       added: 'カテゴリーを追加しました。',
       stale: 'カテゴリーはほかの画面で変更されました。最新の内容を読み込んでから、もう一度操作してください。',
     },
+    settings: {
+      shippingTitle: '送料',
+      shippingFee: '国内送料（税込・円）',
+      freeShippingThreshold: '送料無料になる金額（税込・円）',
+      freeShippingThresholdHint: '小計がこの金額以上で送料無料になります。0 にすると、いつでも送料無料です。',
+      contactTitle: 'お問い合わせ先',
+      contactEmail: 'メールアドレス',
+      contactEmailHint: 'フッター、トップページ、特定商取引法に基づく表記に表示されます。',
+      noticeTitle: 'ショップへの通知',
+      ownerNoticeLocale: '通知メールの言語',
+      ownerNoticeLocaleHint: '新規注文と返金失敗のお知らせに使います。',
+      tokushohoTitle: '特定商取引法に基づく表記',
+      tokushohoHint:
+        '日本語で入力してください。どの言語のページでもこのまま表示され、空欄の項目は表示されません。販売価格・送料・メールアドレスは自動で表示されます。',
+      tokushoho: {
+        sellerName: '販売業者',
+        representative: '運営統括責任者',
+        address: '所在地',
+        phone: '電話番号',
+        extraCharges: '商品代金以外の必要料金',
+        paymentMethods: '支払方法',
+        paymentTiming: '支払時期',
+        deliveryTiming: '引渡時期',
+        returns: '返品・交換・キャンセル',
+      } satisfies Record<TokushohoField, string>,
+      extraChargesHint: '送料を除きます。なければ「なし」と入力してください。',
+      missing: (items: string[]) => `特定商取引法に基づく表記に未入力の項目があります：${items.join('、')}`,
+      cacheHint: '保存した内容がサイトに表示されるまで、1〜2分かかることがあります。',
+      policiesTitle: 'ポリシーページ',
+      save: '保存する',
+      saved: '保存しました。',
+      stale: 'ショップ設定はほかの画面で変更されました。最新の内容を読み込んでから、もう一度操作してください。',
+    },
+    policy: {
+      back: 'ショップ設定へ戻る',
+      view: 'サイトで見る',
+      body: '本文（Markdown）',
+      bodyHint: '見出しは「# 」、箇条書きは「- 」、リンクは「[文字](URL)」で書きます。HTML と画像は使えません。中文・English が空欄の場合は日本語が表示されます。',
+      stale: 'このページはほかの画面で変更されました。最新の内容を読み込んでから、もう一度操作してください。',
+    },
     fieldErrors: {
       required: '入力してください。',
       too_long: '長すぎます。',
       invalid_slug: '半角英小文字・数字を、ハイフン1つでつないでください。',
       non_negative_integer: '0以上の整数を入力してください。',
       price_too_high: '99,999,999円以下で入力してください。',
+      amount_too_high: '99,999,999円以下で入力してください。',
+      invalid_email: 'メールアドレスの形式で入力してください。',
       at_least_one_variant: '規格を1つ以上登録してください。',
       too_many: '多すぎます。',
       slug_taken: 'このスラッグはすでに使われています。',

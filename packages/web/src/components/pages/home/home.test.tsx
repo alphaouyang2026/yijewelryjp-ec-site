@@ -59,7 +59,10 @@ test('footer shows the logo, links to the shopping guide and categories, and the
   ]);
   const categories = within(footer).getByRole('navigation', { name: 'カテゴリー（フッター）' });
   expect(linkTexts(categories)).toEqual(['新作', 'リング']);
-  expect(within(footer).getByText('[メールアドレス]')).toBeInTheDocument();
+  expect(within(footer).getByRole('link', { name: 'contact@yijewelry.test' })).toHaveAttribute(
+    'href',
+    'mailto:contact@yijewelry.test',
+  );
 });
 
 test('new arrivals section shows an empty state while there are no products', async () => {
@@ -163,7 +166,40 @@ test('the categories are offered as links to their pages', async () => {
 test('announces the free shipping threshold above the header', async () => {
   renderRoute('/');
 
-  expect(await screen.findByText('¥[金額]以上のご購入で、国内送料無料')).toBeInTheDocument();
+  expect(await screen.findByText('¥20,000以上のご購入で、国内送料無料')).toBeInTheDocument();
+});
+
+test('says what shipping costs and how to reach the store, by the store settings', async () => {
+  server.use(
+    mockApi.store({ shippingFeeYen: 650, freeShippingThresholdYen: 15_000, contactEmail: 'help@yijewelry.test' }),
+  );
+
+  renderRoute('/');
+
+  expect(await screen.findByText('国内送料 ¥650。¥15,000以上のご購入で送料無料。')).toBeInTheDocument();
+  expect(screen.getByText('サイズやお手入れのご相談は help@yijewelry.test まで。')).toBeInTheDocument();
+});
+
+test('says so when shipping is always free', async () => {
+  server.use(mockApi.store({ shippingFeeYen: 0, freeShippingThresholdYen: 0, contactEmail: null }));
+
+  renderRoute('/');
+
+  expect(await screen.findByText('国内送料無料')).toBeInTheDocument();
+  expect(screen.getByText('国内送料は無料です。')).toBeInTheDocument();
+  // Without a contact email, nothing offers one.
+  expect(screen.queryByText('CONTACT')).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'お問い合わせ' })).not.toBeInTheDocument();
+});
+
+test('when the store settings cannot be read, the page still shows, without amounts or a contact email', async () => {
+  server.use(mockApi.store(null));
+
+  renderRoute('/');
+
+  expect(await screen.findByText('日本国内にお届けします。送料はカートでご確認いただけます。')).toBeInTheDocument();
+  expect(screen.queryByText(/国内送料無料/)).not.toBeInTheDocument();
+  expect(screen.queryByText('CONTACT')).not.toBeInTheDocument();
 });
 
 test('header links to the cart', async () => {

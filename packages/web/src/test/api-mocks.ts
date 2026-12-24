@@ -1,5 +1,5 @@
 import { File as NodeFile } from 'node:buffer';
-import type { AdminUnauthorized } from '@yi/api';
+import type { AdminUnauthorized, PolicyKind } from '@yi/api';
 import type { InferResponseType } from 'hono/client';
 import { http, HttpResponse } from 'msw/http';
 import {
@@ -8,9 +8,11 @@ import {
   type AdminCategoryList,
   type AdminOrder,
   type AdminOrderList,
+  type AdminPolicyPage,
   type AdminProduct,
   type AdminProductList,
   type AdminSession,
+  type AdminStoreSettings,
   type Cart,
   type CartAddRefusal,
   type CartQuantityRefusal,
@@ -20,9 +22,12 @@ import {
   type InvalidInput,
   type OrderPage,
   type PhotoUpload,
+  type PolicyPage,
   type ProductList,
   type ProductPage,
   type StaleVersion,
+  type StoreInfo,
+  type Tokushoho,
 } from '../api';
 import type { Locale } from '../i18n/locales';
 
@@ -71,6 +76,17 @@ export const emptyCart: Cart = {
   freeShippingThresholdYen: 20_000,
   freeShippingRemainingYen: 20_000,
 };
+
+/** The store's information, as GET /api/store answers once the owner has entered a contact email. */
+export const storeInfo: StoreInfo = {
+  shippingFeeYen: 800,
+  freeShippingThresholdYen: 20_000,
+  contactEmail: 'contact@yijewelry.test',
+};
+
+/** The policy pages' routes; the typed client names only those with a policy, not /api/policies itself. */
+const policiesUrl = `${new URL(api.home.$url().href).origin}/api/policies`;
+const adminPoliciesUrl = `${new URL(api.home.$url().href).origin}/api/admin/policies`;
 
 type CartAddNotFound = InferResponseType<typeof api.cart.lines.$post, 404>;
 type CartLineNotInCart = InferResponseType<(typeof api.cart.lines)[':lineId']['$put'], 404>;
@@ -132,6 +148,27 @@ async function formDataOf(request: Request): Promise<FormData> {
 
 /** A signed-in owner's session, as GET /api/admin/session returns it. */
 export const ownerSession: AdminSession = { owner: { email: 'owner@yijewelry.test' }, csrfToken: 'csrf-token-1' };
+
+/** The store settings, as the admin edits them, with nothing the tokushoho notice lacks but the returns policy. */
+export const storeSettings: AdminStoreSettings = {
+  shippingFeeYen: 800,
+  freeShippingThresholdYen: 20_000,
+  contactEmail: 'contact@yijewelry.test',
+  ownerNoticeLocale: 'ja',
+  tokushoho: {
+    sellerName: 'Y&I株式会社',
+    representative: '山田 太郎',
+    address: '東京都渋谷区神宮前1-2-3',
+    phone: '03-1234-5678',
+    extraCharges: 'なし',
+    paymentMethods: 'クレジットカード',
+    paymentTiming: 'ご注文時',
+    deliveryTiming: '3営業日以内に発送',
+    returns: '',
+  },
+  missingFromTokushoho: ['returns'],
+  version: 3,
+};
 
 /** MSW handlers for the API routes, at the URLs the RPC client calls. */
 export const mockApi = {
@@ -336,6 +373,49 @@ export const mockApi = {
   /** Answers requests to reorder the categories with `answer`; `requests` collects each request. */
   adminReorderCategories: (answer: AdminChangeReply<AdminCategoryList>, requests: Request[] = []) =>
     http.put(api.admin['category-order'].$url().href, ({ request }) => {
+      requests.push(request);
+      return reply(answer);
+    }),
+
+  /** Answers requests for the store's information with `info`, or a server error when it is null. test/server.ts answers with `storeInfo` unless a test says otherwise. */
+  store: (info: StoreInfo | null) =>
+    http.get(api.store.$url().href, () =>
+      info ? HttpResponse.json(info) : HttpResponse.json({ error: 'internal' }, { status: 500 }),
+    ),
+
+  /** Answers requests for the tokushoho notice with `notice`. */
+  tokushoho: (notice: Tokushoho) => http.get(api.tokushoho.$url().href, () => HttpResponse.json(notice)),
+
+  /** Answers requests for the policy page `policy` with `page`, 404 for any other. `requests` collects each request's URL. */
+  policyPage: (policy: PolicyKind, page: PolicyPage, requests: URL[] = []) =>
+    http.get(`${policiesUrl}/:policy`, ({ request, params }) => {
+      requests.push(new URL(request.url));
+      return params.policy === policy ? HttpResponse.json(page) : HttpResponse.json(notFound, { status: 404 });
+    }),
+
+  /** Answers the admin's requests for the store settings with `settings` (or what it returns at the time). */
+  adminSettings: (settings: AdminStoreSettings | (() => AdminStoreSettings)) =>
+    http.get(api.admin.settings.$url().href, () =>
+      HttpResponse.json(typeof settings === 'function' ? settings() : settings),
+    ),
+
+  /** Answers requests to save the store settings with `answer`; `requests` collects each request. */
+  adminEditSettings: (answer: AdminChangeReply<AdminStoreSettings>, requests: Request[] = []) =>
+    http.put(api.admin.settings.$url().href, ({ request }) => {
+      requests.push(request);
+      return reply(answer);
+    }),
+
+  /** Answers the admin's requests for a policy page with `page` (or what it returns at the time) for its name, 404 for any other. */
+  adminPolicy: (page: AdminPolicyPage | (() => AdminPolicyPage)) =>
+    http.get(`${adminPoliciesUrl}/:policy`, ({ params }) => {
+      const current = typeof page === 'function' ? page() : page;
+      return params.policy === current.policy ? HttpResponse.json(current) : HttpResponse.json(notFound, { status: 404 });
+    }),
+
+  /** Answers requests to save a policy page with `answer`; `requests` collects each request. */
+  adminEditPolicy: (answer: AdminChangeReply<AdminPolicyPage>, requests: Request[] = []) =>
+    http.put(`${adminPoliciesUrl}/:policy`, ({ request }) => {
       requests.push(request);
       return reply(answer);
     }),

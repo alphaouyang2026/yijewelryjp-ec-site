@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import * as z from 'zod';
-import { PUBLIC_CATALOG_CACHE } from '../../interface/cache-control';
+import { PUBLIC_CACHE } from '../../interface/cache-control';
 import { localeQuery, localeQueryWith } from '../../interface/locale-query';
 import type { GetProduct } from '../application/get-product';
 import { PRODUCT_SORTS, type ListProducts } from '../application/list-products';
@@ -17,13 +17,13 @@ export function productRoutes(listProducts: ListProducts, getProduct: GetProduct
       const { locale, sort, category } = c.req.valid('query');
       const list = await listProducts({ locale, sort, categorySlug: category });
       if (!list) return c.json({ error: 'not_found' }, 404);
-      c.header('Cache-Control', PUBLIC_CATALOG_CACHE);
+      c.header('Cache-Control', PUBLIC_CACHE);
       return c.json(list, 200);
     })
     .get('/:slug', localeQuery, async (c) => {
       const page = await getProduct({ locale: c.req.valid('query').locale, slug: c.req.param('slug') });
       if (!page) return c.json({ error: 'not_found' }, 404);
-      c.header('Cache-Control', PUBLIC_CATALOG_CACHE);
+      c.header('Cache-Control', PUBLIC_CACHE);
       return c.json(page, 200);
     });
 }

@@ -225,7 +225,8 @@ export class ShopStack extends Stack {
 
     // The API decides what may be cached and for how long through
     // Cache-Control (packages/api/src/interface/cache-control.ts): public
-    // catalog data for about a minute, everything else never. Responses that
+    // data (catalog, store information, legal pages) for about a minute,
+    // everything else never. Responses that
     // depend on cookies (cart, admin) are always no-store, so cookies need not
     // be part of the cache key; the query string is (it carries the locale).
     const apiCachePolicy = new CachePolicy(this, 'ApiCachePolicy', {

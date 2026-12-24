@@ -1,5 +1,6 @@
 import { assert, beforeEach, describe, expect, test } from 'vitest';
 import { checkedOut, deliver, fill, orderLookup, stock } from './support/shopping';
+import { saveSettings } from './support/store-settings';
 import { TEST_OWNER_NOTIFICATION_EMAIL, useTestApi } from './support/test-api';
 
 describe('the payment service reports a checkout paid', () => {
@@ -178,7 +179,7 @@ describe('the new order notice', () => {
     ]);
   });
 
-  test('the owner gets it once the customer has paid, in Japanese whatever the customer’s locale', async () => {
+  test('the owner gets it once the customer has paid, in Japanese unless they chose another locale, whatever the customer’s', async () => {
     const { order, session } = await checkedOut(api, { lines: [['moon-ring', 'moon-ring-9', 1]], locale: 'en' });
 
     await deliver(api, api.payments.pay(session.id));
@@ -198,6 +199,30 @@ describe('the new order notice', () => {
       expect(notice.text).toContain(part);
     }
     expect(notice.html).toContain('月のリング（9号）');
+  });
+
+  test.each([
+    {
+      locale: 'zh' as const,
+      subject: (order: string) => `【新订单】订单号 ${order}（合计 ¥9,800）`,
+      // The product has no Chinese name: its Japanese one is shown.
+      parts: ['月のリング（9号）', '顾客的语言：英语', '合计：¥9,800（含消费税 ¥890）', '顾客的联系方式'],
+    },
+    {
+      locale: 'en' as const,
+      subject: (order: string) => `[New order] Order ${order} (total ¥9,800)`,
+      parts: ['Moon ring (Size 9)', 'Customer’s language: English', 'Customer’s contact details'],
+    },
+  ])('once the owner chooses $locale for their notices, it is in $locale', async ({ locale, subject, parts }) => {
+    await saveSettings(api, { ownerNoticeLocale: locale });
+    const { order, session } = await checkedOut(api, { locale: 'en' });
+
+    await deliver(api, api.payments.pay(session.id));
+
+    const notice = api.mailer.outbox.find((sent) => sent.to === TEST_OWNER_NOTIFICATION_EMAIL);
+    assert(notice);
+    expect(notice.subject).toBe(subject(order));
+    for (const part of parts) expect(notice.text).toContain(part);
   });
 
   test('the payment service reports a refund just as the emails go: each is recorded all the same, and not sent again', async () => {

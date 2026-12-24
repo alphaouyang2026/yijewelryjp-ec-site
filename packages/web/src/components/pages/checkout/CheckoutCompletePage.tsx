@@ -7,7 +7,7 @@ import { LocalizedLink } from '../../atoms/LocalizedLink';
 import { DetailList } from '../../molecules/DetailList';
 import { SectionHeading } from '../../molecules/SectionHeading';
 import { StoreLayout } from '../../templates/StoreLayout';
-import { useCartQuantity } from '../store/storeFrame';
+import { useStoreFrame } from '../store/storeFrame';
 import styles from './CheckoutCompletePage.module.css';
 import type { checkoutCompleteLoader } from './checkoutCompleteLoader';
 
@@ -47,7 +47,7 @@ export function CheckoutCompletePage() {
   }, [order.status, revalidator]);
 
   return (
-    <StoreLayout categories={categories} cartQuantity={useCartQuantity()}>
+    <StoreLayout categories={categories} {...useStoreFrame()}>
       <title>{`${text.title} | ${BRAND_NAME}`}</title>
       <meta name="robots" content="noindex" />
       <div className={styles.page}>

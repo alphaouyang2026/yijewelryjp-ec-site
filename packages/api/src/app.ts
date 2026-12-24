@@ -70,8 +70,16 @@ import { paymentEventRoutes } from './ordering/interface/payment-event-routes';
 import type { Clock } from './shared-kernel/clock';
 import type { StartUnitOfWork } from './shared-kernel/unit-of-work';
 import { getOwnerNotifications } from './store/application/get-owner-notifications';
+import { getPolicyPage } from './store/application/get-policy-page';
 import { getShippingRates } from './store/application/get-shipping-rates';
-import type { StoreSettings } from './store/domain/store-settings';
+import { getStoreInfo } from './store/application/get-store-info';
+import { getTokushoho } from './store/application/get-tokushoho';
+import { editPolicyPage, getAdminPolicyPage } from './store/application/manage-policy-pages';
+import { editSettings, getAdminSettings } from './store/application/manage-settings';
+import type { PolicyPageRepository } from './store/domain/policy-page';
+import type { StoreConfig, StoreSettingsRepository } from './store/domain/store-settings';
+import { adminPolicyRoutes, adminSettingsRoutes } from './store/interface/admin-store-routes';
+import { policyRoutes, storeRoutes, tokushohoRoutes } from './store/interface/store-routes';
 
 /**
  * The adapters the API runs on. Each entry point (local, Lambda) chooses them,
@@ -90,8 +98,11 @@ export type AppDeps = {
   adminIdentity: AdminIdentity;
   /** Signs the API's cookies, each with its own key. Production derives the keys from a secret in Secrets Manager. */
   signedCookies: SignedCookies;
-  /** The store settings, such as the shipping rates. Until the owner can edit them (#16), configured defaults. */
-  storeSettings: StoreSettings;
+  /** The store settings the owner edits, such as the shipping rates. */
+  storeSettings: StoreSettingsRepository;
+  policyPages: PolicyPageRepository;
+  /** What the deployment sets for the store: the shipping rates until the owner saves some, and where their notices go. */
+  storeConfig: StoreConfig;
   /** The payment service. Production: Stripe. */
   payments: Payments;
   /** The storefront's pages about an order: those the payment page sends customers back to, and the order page. */
@@ -155,6 +166,14 @@ export function createApp(deps: AppDeps) {
         sendCancellationNotice: sendCancellationNotice(deps),
         resolveRefundFailures: resolveRefundFailures(deps),
       }),
+    )
+    .route(
+      '/settings',
+      adminSettingsRoutes({ getAdminSettings: getAdminSettings(deps), editSettings: editSettings(deps) }),
+    )
+    .route(
+      '/policies',
+      adminPolicyRoutes({ getAdminPolicyPage: getAdminPolicyPage(deps), editPolicyPage: editPolicyPage(deps) }),
     );
 
   return new Hono()
@@ -163,6 +182,9 @@ export function createApp(deps: AppDeps) {
     .route('/health', healthRoutes(checkHealth(deps)))
     .route('/home', homeRoutes(getHomeData(deps)))
     .route('/products', productRoutes(listProducts(deps), getProduct(deps)))
+    .route('/store', storeRoutes(getStoreInfo(deps)))
+    .route('/tokushoho', tokushohoRoutes(getTokushoho(deps)))
+    .route('/policies', policyRoutes(getPolicyPage(deps)))
     .route(
       '/cart',
       cartRoutes({

@@ -1,0 +1,37 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.missing {
+  padding: var(--space-2);
+  border: var(--line-width) solid var(--color-hairline);
+  background: var(--color-mist);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.hint {
+  color: var(--color-graphite);
+  font-size: var(--text-caption);
+  line-height: var(--line-height-tight);
+}
+
+.submit {
+  align-self: flex-start;
+}

@@ -14,7 +14,7 @@ import { CartSummary } from '../../molecules/CartSummary';
 import { SectionHeading } from '../../molecules/SectionHeading';
 import { CartTable } from '../../organisms/CartTable';
 import { StoreLayout } from '../../templates/StoreLayout';
-import { useCartQuantity } from '../store/storeFrame';
+import { useStoreFrame } from '../store/storeFrame';
 import { useCartChange, type CartChangeAnswer } from '../store/useCartChange';
 import styles from './CartPage.module.css';
 import type { cartLoader } from './cartLoader';
@@ -95,7 +95,7 @@ export function CartPage() {
     });
 
   return (
-    <StoreLayout categories={categories} cartQuantity={useCartQuantity()}>
+    <StoreLayout categories={categories} {...useStoreFrame()}>
       <title>{`${text.title} | ${BRAND_NAME}`}</title>
       <meta name="robots" content="noindex" />
       <div className={styles.page}>

@@ -1,13 +1,16 @@
 import { useOutletContext } from 'react-router';
-
-/** What the store's frame (StoreFramePage) gives the store page inside it. */
-export type StoreFrame = { cartQuantity: number | null };
+import type { StoreInfo } from '../../../api';
 
 /**
- * How many the cart holds (every line's quantity summed), for the header;
- * null when it is not known (the cart could not be read, or the page is the
- * frame's own error page, shown outside the frame).
+ * What the store's frame (StoreFramePage) gives the store page inside it, for
+ * the page's StoreLayout: how many the cart holds (every line's quantity
+ * summed), and what the store settings say. Each is null when it is not known.
  */
-export function useCartQuantity(): number | null {
-  return useOutletContext<StoreFrame | undefined>()?.cartQuantity ?? null;
+export type StoreFrame = { cartQuantity: number | null; store: StoreInfo | null };
+
+const NOTHING_KNOWN: StoreFrame = { cartQuantity: null, store: null };
+
+/** The frame's data; nothing is known on the frame's own error page, which is shown outside the frame. */
+export function useStoreFrame(): StoreFrame {
+  return useOutletContext<StoreFrame | undefined>() ?? NOTHING_KNOWN;
 }

@@ -1,5 +1,14 @@
 import { zValidator } from '@hono/zod-validator';
 import * as z from 'zod';
+import {
+  failsWithCode,
+  localizedText,
+  missingOr,
+  nonNegativeInteger,
+  requiredText,
+  translation,
+  version,
+} from '../../interface/form-fields';
 import { jsonBody, type GenericFieldErrorCode } from '../../interface/json-body';
 import {
   CATALOG_RULES,
@@ -12,7 +21,8 @@ import { MAX_PHOTO_BYTES, PHOTO_CONTENT_TYPES, PHOTO_KEY_PATTERN } from '../appl
 
 // What the admin's catalog forms send, validated field by field. Each error
 // message is a field error code, so the admin can say what is wrong next to
-// the field, in the owner's locale. Strings are trimmed first.
+// the field, in the owner's locale. Strings are trimmed first. The fields any
+// admin form may have are in interface/form-fields.ts.
 
 const SHORT_TEXT_MAX = 200;
 const LONG_TEXT_MAX = 5_000;
@@ -50,25 +60,7 @@ export const catalogJsonBody = <Schema extends z.ZodType>(schema: Schema) =>
   jsonBody(schema, CATALOG_FIELD_ERROR_CODES);
 
 /** Zod's error option for a check that fails with field error `code`. */
-const failsWith = (code: FieldErrorCode) => ({ error: code });
-
-/** A missing value is 'required'; a value of the wrong type, 'invalid'. */
-const missingOr =
-  (wrongType: FieldErrorCode) =>
-  (issue: { input?: unknown }): FieldErrorCode =>
-    issue.input === undefined || issue.input === null ? 'required' : wrongType;
-
-const text = (max: number) => z.string({ error: missingOr('invalid') }).trim().max(max, failsWith('too_long'));
-const requiredText = (max: number) => text(max).min(1, failsWith('required'));
-/** A translation: blank means not entered, and then the Japanese text is shown. */
-const translation = (max: number) =>
-  text(max)
-    .optional()
-    .transform((value) => value || undefined);
-
-/** A text kept per locale: Japanese required, Chinese and English optional. */
-const localizedText = (max: number) =>
-  z.object({ ja: requiredText(max), zh: translation(max), en: translation(max) }, { error: missingOr('invalid') });
+const failsWith = failsWithCode<FieldErrorCode>;
 
 /**
  * A detail the owner may leave out (materials, size, …): left out when every
@@ -94,12 +86,6 @@ export const slug = requiredText(SLUG_MAX).regex(SLUG_PATTERN, failsWith('invali
 export const slugParam = zValidator('param', z.object({ slug }), (result, c) => {
   if (!result.success) return c.json({ error: 'not_found' } as const, 404);
 });
-
-/** Yen or units: a whole number, zero or more. */
-const nonNegativeInteger = z
-  .number({ error: missingOr('non_negative_integer') })
-  .int(failsWith('non_negative_integer'))
-  .min(0, failsWith('non_negative_integer'));
 
 const variant = z.object(
   {
@@ -180,12 +166,6 @@ export const photoUploadBody = z.object({
 
 /** A category's name: Japanese required, Chinese and English optional. */
 export const categoryName = localizedText(SHORT_TEXT_MAX);
-
-/**
- * The version of the product or category the owner's change was made from:
- * 0 for one stored before products and categories had versions.
- */
-export const version = z.number({ error: 'invalid' }).int({ error: 'invalid' }).min(0, { error: 'invalid' });
 
 export const versionBody = z.object({ version });
 

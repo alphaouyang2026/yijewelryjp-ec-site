@@ -1,0 +1,22 @@
+import { useLoaderData } from 'react-router';
+import { useMessages } from '../../../i18n/useMessages';
+import { SectionHeading } from '../../molecules/SectionHeading';
+import { PolicyText } from '../../organisms/PolicyText';
+import { StoreLayout } from '../../templates/StoreLayout';
+import { useStoreFrame } from '../store/storeFrame';
+import styles from './LegalPage.module.css';
+import type { policyLoader } from './policyLoader';
+
+/** A policy page (privacy policy, terms of use, shipping and returns), as the owner wrote it in the admin. */
+export function PolicyPage() {
+  const { policy, page, categories } = useLoaderData<ReturnType<typeof policyLoader>>();
+  const text = useMessages().policyPage;
+  return (
+    <StoreLayout categories={categories} {...useStoreFrame()}>
+      <div className={styles.page}>
+        <SectionHeading level={1} label={text.label} title={text.titles[policy]} />
+        <PolicyText policy={policy} page={page} />
+      </div>
+    </StoreLayout>
+  );
+}

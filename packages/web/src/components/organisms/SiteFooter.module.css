@@ -37,14 +37,6 @@
   padding-bottom: var(--space-1);
 }
 
-.contact {
-  display: flex;
-  align-items: center;
-  min-height: var(--tap-target);
-  font-size: var(--text-caption);
-  letter-spacing: var(--tracking-caption);
-}
-
 .bottomWrap {
   max-width: var(--content-max-width);
   margin: 0 auto;

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import * as z from 'zod';
+import { version } from '../../interface/form-fields';
 import { localeQuery } from '../../interface/locale-query';
 import type {
   CreateCategory,
@@ -7,7 +8,7 @@ import type {
   RenameCategory,
   ReorderCategories,
 } from '../application/manage-categories';
-import { catalogJsonBody, categoryName, categoryOrderBody, slug, slugParam, version } from './admin-catalog-input';
+import { catalogJsonBody, categoryName, categoryOrderBody, slug, slugParam } from './admin-catalog-input';
 import { changeResponse } from './catalog-change-response';
 
 const newCategoryBody = z.object({ slug, name: categoryName });

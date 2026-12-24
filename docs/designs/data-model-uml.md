@@ -1,6 +1,6 @@
 # 现有数据模型 · UML
 
-整理的是 main 上的数据模型，截至 #15（取消订单与退款）合并后。术语沿用 [CONTEXT.md](../../CONTEXT.md)，存储的取舍见 [ADR 0005](../adr/0005-catalog-data-layout.md)（商品目录）、[ADR 0007](../adr/0007-cart-in-a-signed-cookie.md)（购物车）、[ADR 0008](../adr/0008-orders-and-checkout.md)（订单与结账）、[ADR 0011](../adr/0011-refund-events.md)（退款事件）、[ADR 0012](../adr/0012-order-cancellation-and-refund-failures.md)（取消订单与退款失败）。
+整理的是 main 上的数据模型，截至 #16（店铺设置与法律页面）。术语沿用 [CONTEXT.md](../../CONTEXT.md)，存储的取舍见 [ADR 0005](../adr/0005-catalog-data-layout.md)（商品目录）、[ADR 0007](../adr/0007-cart-in-a-signed-cookie.md)（购物车）、[ADR 0008](../adr/0008-orders-and-checkout.md)（订单与结账）、[ADR 0011](../adr/0011-refund-events.md)（退款事件）、[ADR 0012](../adr/0012-order-cancellation-and-refund-failures.md)（取消订单与退款失败）、[ADR 0013](../adr/0013-store-settings-and-policy-pages.md)（店铺设置与政策页面）。
 
 ## 数据存在哪里
 
@@ -12,7 +12,8 @@
 | 店主会话、登录中的状态 | 签名 cookie `__Host-yi_admin_session`、`__Host-yi_admin_sign_in` | `identity/interface/*-cookie.ts` |
 | 店主账号 | Cognito（只在登录时查询） | `identity/infrastructure/cognito-admin-identity.ts` |
 | 照片文件 | S3 网站桶，`images/products/<UUID>.<扩展名>` | `catalog/infrastructure/s3-photo-storage.ts` |
-| 店铺设置（运费、通知邮箱） | 配置值，店主还不能修改（#16） | `store/infrastructure/configured-store-settings.ts` |
+| 店铺设置、政策页面 | DynamoDB 单表，`STORE` 分区 | `store/infrastructure/dynamodb-*-repository.ts` |
+| 默认运费、店主通知的收件地址 | 部署配置（环境变量） | `store/infrastructure/store-config-from-env.ts` |
 | 付款 | Stripe；订单只保存结账会话 id | `ordering/infrastructure/stripe-payments.ts` |
 
 DynamoDB 只有一张表：键是 `pk`（分区）和 `sk`（排序），按需计费，没有二级索引，没有 TTL。
@@ -255,26 +256,49 @@ classDiagram
         +startedAt: Date
     }
     class StoreSettings {
-        <<interface>>
-        +shippingRates() ShippingRates
-        +ownerNotifications() OwnerNotifications
+        +shippingRates: ShippingRates
+        +contactEmail: string 可选
+        +ownerNoticeLocale: Locale
+        +tokushoho: TokushohoInfo
+        +version: number
+    }
+    class TokushohoInfo {
+        +sellerName: string
+        +representative: string
+        +address: string
+        +phone: string
+        +extraCharges: string
+        +paymentMethods: string
+        +paymentTiming: string
+        +deliveryTiming: string
+        +returns: string
+    }
+    class PolicyPage {
+        +kind: privacy | terms | shipping-returns
+        +body: LocalizedText Markdown
+        +updatedAt: Date
+        +version: number
+    }
+    class StoreConfig {
+        <<部署配置>>
+        +defaultShippingRates: ShippingRates
+        +ownerNotificationEmail: string 可选
     }
     class ShippingRates {
         +fee: Money
         +freeShippingThreshold: Money
     }
-    class OwnerNotifications {
-        +email: string 可选
-    }
 
     AdminSession "1" *-- "1" Owner
-    StoreSettings ..> ShippingRates
-    StoreSettings ..> OwnerNotifications
+    StoreSettings "1" *-- "1" ShippingRates
+    StoreSettings "1" *-- "1" TokushohoInfo
+    StoreConfig "1" *-- "1" ShippingRates
 ```
 
 - **店主会话**只保存在 cookie 里：闲置 2 小时或登录 12 小时后结束。`csrfToken` 是后台修改请求必须带的令牌。
 - **登录中的状态**（`PendingSignIn`）保存 Cognito 必须带回来的 `state`，10 分钟内有效。
-- **店铺设置**目前是配置值：运费 800 日元，满 20,000 日元免运费（店主还没确认），新订单通知发到配置的邮箱。
+- **店铺设置**第一次保存之前没有 item，读取时用默认值（`version` 为 0）：运费 800 日元，满 20,000 日元免运费，通知用日语，其他为空。店主通知的收件地址在部署配置里，不在店铺设置里。
+- **政策页面**只保存 Markdown，读取时渲染成安全的 HTML。没有 item 表示还没编写。
 
 ## DynamoDB 单表
 
@@ -283,6 +307,8 @@ classDiagram
 | `PRODUCT` | 商品 slug | 一个商品，规格和照片都在里面 | 列表读整个分区；详情和购物车用 GetItem |
 | `CATEGORY` | 类别 slug | 一个类别和它的排序位置 | 读整个分区，按 `position` 排序 |
 | `ORDER` | 订单号 | 一个订单，订单行、顾客、发货、取消和退款失败都在里面 | 列表按 `sk` 倒序读整个分区；单个订单用强一致的 GetItem |
+| `STORE` | `SETTINGS` | 全部店铺设置 | 强一致的 GetItem |
+| `STORE` | `POLICY#privacy`、`POLICY#terms`、`POLICY#shipping-returns` | 一个政策页面，三种语言都在里面 | 强一致的 GetItem |
 
 ```mermaid
 classDiagram
@@ -359,6 +385,26 @@ classDiagram
         +quantity: number
     }
 
+    class StoreSettingsItem {
+        <<item>>
+        +pk: STORE
+        +sk: SETTINGS
+        +shippingFeeYen: number
+        +freeShippingThresholdYen: number
+        +contactEmail: string 可选
+        +ownerNoticeLocale: Locale
+        +tokushoho: TokushohoInfo
+        +version: number
+    }
+    class PolicyPageItem {
+        <<item>>
+        +pk: STORE
+        +sk: POLICY#种类
+        +body: LocalizedText Markdown
+        +updatedAt: ISO 8601
+        +version: number
+    }
+
     ProductItem "1" *-- "1..*" VariantItem
     ProductItem "1" *-- "0..*" PhotoItem
     OrderItem "1" *-- "1..*" OrderLineItem
@@ -386,6 +432,7 @@ classDiagram
 | 修改商品 | PutItem 整条 item | 版本号等于读到的值，或 item 没有版本号 |
 | 修改类别名称 | UpdateItem `name` | 同上 |
 | 调整类别顺序 | 一个事务，每个类别 UpdateItem `position` | 每个类别的版本号 |
+| 保存店铺设置、政策页面 | PutItem 整条 item | 第一次保存：`attribute_not_exists(pk)`；之后：版本号等于读到的值 |
 | 开始结账 | 一个事务：Put 新订单 + Put 每个商品（锁定库存） | 订单号不存在；商品版本号 |
 | 付款、付款页过期、取消结账 | 一个事务：Put 订单 + Put 每个商品 | 订单版本号；商品版本号 |
 | 取消订单（全额退款确认后） | 一个事务：Put 订单 + Put 每个商品（退回库存） | 订单版本号；商品版本号 |

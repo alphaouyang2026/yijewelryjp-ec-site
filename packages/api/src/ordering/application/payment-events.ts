@@ -29,7 +29,7 @@ const PAID_ORDER_EMAILS: readonly OrderEmail[] = ['order_confirmation', 'new_ord
 
 /**
  * What handling payment events needs: its own adapters, of the catalog its
- * stock, and of the store settings where the owner's notices go.
+ * stock, and of the store settings where the owner's notices go, and their locale.
  */
 type Deps = {
   payments: Payments;
@@ -187,7 +187,7 @@ async function sendRefundFailureNotices(deps: Deps, order: Order): Promise<Payme
     if (failure.ownerNotified || failure.resolvedAt) continue;
     if (owner.email) {
       try {
-        await deps.mailer.send(refundFailureNoticeEmail(current, failure, owner.email));
+        await deps.mailer.send(refundFailureNoticeEmail(current, failure, { to: owner.email, locale: owner.locale }));
       } catch (error) {
         console.error('Sending an email about an order failed', {
           orderId: order.id,
@@ -260,7 +260,7 @@ async function emailOf(deps: Deps, kind: OrderEmail, order: Order): Promise<Emai
       return orderConfirmationEmail(order, customer, deps.orderPageUrls.status(order.locale, order));
     case 'new_order_notice': {
       const owner = await deps.ownerNotifications();
-      return owner.email ? newOrderNoticeEmail(order, customer, owner.email) : undefined;
+      return owner.email ? newOrderNoticeEmail(order, customer, { to: owner.email, locale: owner.locale }) : undefined;
     }
   }
 }

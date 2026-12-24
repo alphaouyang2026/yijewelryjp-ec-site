@@ -10,7 +10,7 @@ import { HeroSection } from '../../organisms/HeroSection';
 import { ProductGrid } from '../../organisms/ProductGrid';
 import { ServiceInfo } from '../../organisms/ServiceInfo';
 import { StoreLayout } from '../../templates/StoreLayout';
-import { useCartQuantity } from '../store/storeFrame';
+import { useStoreFrame } from '../store/storeFrame';
 import styles from './HomePage.module.css';
 import type { homeLoader } from './homeLoader';
 
@@ -18,10 +18,11 @@ import type { homeLoader } from './homeLoader';
 export function HomePage() {
   const { categories, newArrivals, featured } = useLoaderData<typeof homeLoader>();
   const text = useMessages().home;
+  const frame = useStoreFrame();
   const newArrivalsHeadingId = useId();
 
   return (
-    <StoreLayout categories={categories} cartQuantity={useCartQuantity()}>
+    <StoreLayout categories={categories} {...frame}>
       <HeroSection />
       <section aria-labelledby={newArrivalsHeadingId} className={styles.section}>
         <SectionHeading id={newArrivalsHeadingId} label={text.newArrivalsLabel} title={text.newArrivalsTitle} />
@@ -36,7 +37,7 @@ export function HomePage() {
       </section>
       {featured && <FeaturedProduct product={featured} />}
       {categories.length > 0 && <CategoryGrid categories={categories} />}
-      <ServiceInfo />
+      <ServiceInfo store={frame.store} />
     </StoreLayout>
   );
 }
