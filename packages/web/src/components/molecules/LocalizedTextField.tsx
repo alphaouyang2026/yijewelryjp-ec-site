@@ -19,6 +19,7 @@ export function LocalizedTextField({
   errors = {},
   required = false,
   multiline = false,
+  rows,
   hint,
 }: {
   label: string;
@@ -27,6 +28,7 @@ export function LocalizedTextField({
   errors?: Partial<Record<Locale, string>>;
   required?: boolean;
   multiline?: boolean;
+  rows?: number;
   hint?: string;
 }) {
   const text = useMessages().admin.localizedText;
@@ -42,6 +44,7 @@ export function LocalizedTextField({
               <TextInput
                 {...control}
                 multiline={multiline}
+                rows={rows}
                 lang={htmlLang(locale)}
                 value={value[locale]}
                 onChange={(event) => onChange({ ...value, [locale]: event.target.value })}

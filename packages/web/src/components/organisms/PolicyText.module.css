@@ -1,0 +1,83 @@
+.pending {
+  color: var(--color-graphite);
+  text-align: center;
+}
+
+.translation {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-mist);
+  font-size: var(--text-nav);
+}
+
+/* The rendered Markdown: its elements have no classes of their own. */
+.text {
+  overflow-wrap: anywhere;
+}
+
+.text > * + * {
+  margin-top: var(--space-3);
+}
+
+.text :is(h2, h3, h4) {
+  margin-bottom: 0;
+  font-family: var(--font-heading);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+}
+
+.text h2 {
+  font-size: var(--text-price);
+}
+
+.text h3 {
+  font-size: var(--text-product-name);
+}
+
+.text h4 {
+  font-size: var(--text-body);
+}
+
+.text > * + :is(h2, h3) {
+  margin-top: var(--space-6);
+}
+
+.text :is(ul, ol) {
+  margin-bottom: 0;
+  padding-left: var(--space-3);
+}
+
+.text > :is(ul, ol, blockquote, pre):first-child {
+  margin-top: 0;
+}
+
+.text blockquote {
+  margin-right: 0;
+  margin-bottom: 0;
+  margin-left: 0;
+  padding-left: var(--space-2);
+  border-left: var(--line-width) solid var(--color-hairline);
+  color: var(--color-graphite);
+}
+
+.text hr {
+  margin-bottom: 0;
+  border: 0;
+  border-top: var(--line-width) solid var(--color-hairline);
+}
+
+.text pre {
+  margin-bottom: 0;
+  white-space: pre-wrap;
+}
+
+.text table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.text :is(th, td) {
+  padding: var(--space-1);
+  border: var(--line-width) solid var(--color-hairline);
+  text-align: left;
+  vertical-align: top;
+}

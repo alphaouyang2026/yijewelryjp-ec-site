@@ -1,6 +1,7 @@
 import { assert, beforeEach, describe, expect, test } from 'vitest';
 import { adminActions, type Owner } from './support/admin-orders';
 import { deliver, stock, type Api } from './support/shopping';
+import { saveSettings } from './support/store-settings';
 import { TEST_OWNER_NOTIFICATION_EMAIL, useTestApi } from './support/test-api';
 
 /** The refund failure notices the owner got (not, say, the new order notices). */
@@ -72,6 +73,23 @@ describe('a refund that fails later', () => {
     ]) {
       expect(notices[0]?.text).toContain(part);
     }
+  });
+
+  test.each([
+    { locale: 'zh' as const, subject: '【退款失败】', reason: '原因：原卡已过期或已注销', button: '“标记为已处理”' },
+    { locale: 'en' as const, subject: '[Refund failed]', reason: 'Reason: The original card has expired', button: '“Mark resolved”' },
+  ])('once the owner chooses $locale for their notices, the failure is told in $locale', async (text) => {
+    await saveSettings(api, { ownerNoticeLocale: text.locale });
+    const { session } = await cancelledOrder(await api.owner());
+
+    await deliver(api, api.payments.failRefund(session.id, { reason: 'expired_or_canceled_card' }));
+
+    const notice = api.mailer.outbox.at(-1);
+    expect(notice?.to).toBe(TEST_OWNER_NOTIFICATION_EMAIL);
+    expect(notice?.subject).toContain(text.subject);
+    expect(notice?.text).toContain(text.reason);
+    expect(notice?.text).toContain(text.button);
+    await saveSettings(api, { ownerNoticeLocale: 'ja' });
   });
 
   test('a failure delivered again is recorded once, and the owner told once', async () => {

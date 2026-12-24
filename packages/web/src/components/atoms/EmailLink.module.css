@@ -1,0 +1,11 @@
+/* The look of the links beside it on dark grounds, such as in the footer. */
+.caption {
+  composes: caption from './LocalizedLink.module.css';
+  overflow-wrap: anywhere;
+}
+
+/* Within text: the browser's underline, in the text's own colour. */
+.text {
+  color: inherit;
+  overflow-wrap: anywhere;
+}

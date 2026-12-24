@@ -15,7 +15,6 @@ import { createTable, deleteTable, localDynamoClient } from '../../src/platform/
 import { yen } from '../../src/shared-kernel/money';
 import type { StartUnitOfWork } from '../../src/shared-kernel/unit-of-work';
 import type { ShippingRates } from '../../src/store/domain/store-settings';
-import { configuredStoreSettings } from '../../src/store/infrastructure/configured-store-settings';
 import { catalogSeed } from './catalog-seed';
 import type { Owner } from '../../src/identity/domain/owner';
 import { createInMemoryAdminIdentity } from './in-memory-admin-identity';
@@ -36,10 +35,10 @@ const TEST_COOKIE_SECRET = 'test-cookie-secret';
 export const TEST_PHOTO_BUCKET = 'yijewelry-test-photos';
 export const TEST_PHOTO_CREDENTIALS = { accessKeyId: 'test-access-key', secretAccessKey: 'test-secret-key' };
 
-/** The shipping rates in the test API's store settings: ¥800, free from ¥20,000. */
+/** The test API's shipping rates until a test saves the store settings: ¥800, free from ¥20,000. */
 export const TEST_SHIPPING_RATES: ShippingRates = { fee: yen(800), freeShippingThreshold: yen(20_000) };
 
-/** Where the test API's store settings send the owner's new order notices. */
+/** Where the test API sends the owner's notices. */
 export const TEST_OWNER_NOTIFICATION_EMAIL = 'orders@yijewelry.test';
 
 // Every test starts at this instant unless it sets the clock itself.
@@ -112,8 +111,9 @@ function faultyUnitsOfWork(start: StartUnitOfWork, faults: CommitFault[]): Start
  * DynamoDB Local table, created before its tests and deleted after (its
  * units of work failing when a test asks: `failNextCommits`), and a
  * clock the tests control, an in-memory identity provider owners sign in
- * with, S3 upload forms for a test bucket, the store settings' shipping
- * rates fixed at TEST_SHIPPING_RATES, an in-memory payment service whose
+ * with, S3 upload forms for a test bucket, shipping rates of
+ * TEST_SHIPPING_RATES until a test saves the store settings (support/store-settings.ts),
+ * an in-memory payment service whose
  * sessions tests can read, and an in-memory mail service whose outbox they
  * can. The test-only routes are mounted too, and `seed` puts data the API
  * cannot create yet into the table.
@@ -136,10 +136,10 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
     clock,
     adminIdentity,
     signedCookies: signedCookies(TEST_COOKIE_SECRET),
-    storeSettings: configuredStoreSettings({
-      shippingRates: TEST_SHIPPING_RATES,
+    storeConfig: {
+      defaultShippingRates: TEST_SHIPPING_RATES,
       ownerNotificationEmail: TEST_OWNER_NOTIFICATION_EMAIL,
-    }),
+    },
     payments,
     orderPageUrls: orderPageUrls(ORIGIN),
     mailer,

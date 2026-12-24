@@ -5,6 +5,8 @@ import { dynamoDbTableProbe } from './operations/infrastructure/dynamodb-table-p
 import { dynamoDbOrderRepository } from './ordering/infrastructure/dynamodb-order-repository';
 import type { Database } from './platform/dynamodb';
 import { dynamoDbUnitsOfWork } from './platform/dynamodb-unit-of-work';
+import { dynamoDbPolicyPageRepository } from './store/infrastructure/dynamodb-policy-page-repository';
+import { dynamoDbStoreSettingsRepository } from './store/infrastructure/dynamodb-store-settings-repository';
 
 /**
  * Every adapter backed by the single DynamoDB table. Repositories have only
@@ -12,12 +14,14 @@ import { dynamoDbUnitsOfWork } from './platform/dynamodb-unit-of-work';
  */
 export function dynamoDbAdapters(db: Database): Pick<
   AppDeps,
-  'categories' | 'products' | 'orders' | 'startUnitOfWork' | 'databaseProbe'
+  'categories' | 'products' | 'orders' | 'storeSettings' | 'policyPages' | 'startUnitOfWork' | 'databaseProbe'
 > {
   return {
     categories: dynamoDbCategoryRepository(db),
     products: dynamoDbProductRepository(db),
     orders: dynamoDbOrderRepository(db),
+    storeSettings: dynamoDbStoreSettingsRepository(db),
+    policyPages: dynamoDbPolicyPageRepository(db),
     startUnitOfWork: dynamoDbUnitsOfWork(db),
     databaseProbe: dynamoDbTableProbe(db),
   };

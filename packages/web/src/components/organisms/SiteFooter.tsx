@@ -1,21 +1,29 @@
+import type { PolicyKind } from '@yi/api';
 import type { Category } from '../../api';
 import { BRAND_NAME } from '../../brand';
 import { useMessages } from '../../i18n/useMessages';
 import { paths } from '../../paths';
+import { EmailLink } from '../atoms/EmailLink';
 import { Label } from '../atoms/Label';
 import { Logo } from '../atoms/Logo';
 import { NavLinkList } from '../molecules/NavLinkList';
 import styles from './SiteFooter.module.css';
 import { useCategoryLinks } from './useCategoryLinks';
 
-export function SiteFooter({ categories }: { categories: Category[] }) {
-  const text = useMessages().footer;
+/**
+ * The store's footer: the shopping guide (policy pages and the tokushoho
+ * notice), the categories, and the contact email, if the store has one.
+ */
+export function SiteFooter({ categories, contactEmail }: { categories: Category[]; contactEmail: string | null }) {
+  const messages = useMessages();
+  const text = messages.footer;
   const categoryLinks = useCategoryLinks(categories);
+  const policyLink = (policy: PolicyKind) => ({ to: paths.policy(policy), text: messages.policyPage.titles[policy] });
   const guideLinks = [
-    { to: paths.shippingReturns, text: text.shippingReturns },
-    { to: paths.tokushoho, text: text.tokushoho },
-    { to: paths.privacy, text: text.privacy },
-    { to: paths.terms, text: text.terms },
+    policyLink('shipping-returns'),
+    { to: paths.tokushoho, text: messages.tokushohoPage.title },
+    policyLink('privacy'),
+    policyLink('terms'),
   ];
 
   return (
@@ -37,13 +45,14 @@ export function SiteFooter({ categories }: { categories: Category[] }) {
           </Label>
           <NavLinkList links={categoryLinks} variant="footer" />
         </nav>
-        <div className={styles.column}>
-          <Label ground="dark" className={styles.columnTitle}>
-            {text.contactLabel}
-          </Label>
-          {/* The contact address comes from the store settings once they exist. */}
-          <p className={styles.contact}>{text.contactEmail}</p>
-        </div>
+        {contactEmail && (
+          <div className={styles.column}>
+            <Label ground="dark" className={styles.columnTitle}>
+              {text.contactLabel}
+            </Label>
+            <EmailLink email={contactEmail} variant="caption" />
+          </div>
+        )}
       </div>
       <div className={styles.bottomWrap}>
         <div className={styles.bottom}>

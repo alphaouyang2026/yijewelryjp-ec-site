@@ -1,5 +1,5 @@
 import type { LocalizedText } from '../../shared-kernel/localized-text';
-import type { Money } from '../../shared-kernel/money';
+import { MAX_PAYMENT_YEN, type Money } from '../../shared-kernel/money';
 import type { UnitOfWork } from '../../shared-kernel/unit-of-work';
 import type { ProductPhoto } from './photo';
 import { stockStatusOf, type StockStatus } from './stock-status';
@@ -20,8 +20,8 @@ export type Variant = {
   readonly reservedStock: number;
 };
 
-/** The highest price a variant can have: the most Stripe charges in one payment in yen. */
-export const MAX_PRICE_YEN = 99_999_999;
+/** The highest price a variant can have: the most one payment can be. */
+export const MAX_PRICE_YEN = MAX_PAYMENT_YEN;
 
 /** The texts every product has, each kept per locale. */
 export const REQUIRED_PRODUCT_TEXTS = ['name', 'description'] as const;

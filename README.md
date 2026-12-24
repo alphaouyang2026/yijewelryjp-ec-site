@@ -17,7 +17,7 @@ npm workspaces 的 monorepo：
 ```
 packages/api/src/
 ├── shared-kernel/    共享内核：金额（Money）、语言（Locale）、多语言文本（LocalizedText）、时钟（Clock）
-├── interface/        各上下文接口层共用的部件：locale 查询参数和 JSON 请求体的 Zod 校验（字段错误的格式）
+├── interface/        各上下文接口层共用的部件：locale 查询参数和 JSON 请求体的 Zod 校验（字段错误的格式）、后台表单共用的字段规则、缓存规则
 ├── catalog/          商品目录 ┐
 ├── ordering/         订单     │ 限界上下文，各有四层：
 ├── store/            店铺     │   domain/ application/ infrastructure/ interface/
@@ -121,7 +121,7 @@ npm run db:stop    # 停止并删除容器
 ### 两层测试
 
 - **API（`packages/api/test`）：** 像入口一样组装 API，只是换成测试适配器，在进程内通过 Hono 的 request 接口发请求。`useTestApi()` 提供会保存 cookie 的客户端（`api.client()`，类型来自 API 路由）、可以控制的时钟（`api.clock`）、内存版的身份提供方（`api.identity`）和让客户端以店主身份登录的 `api.signIn(client)`、返回已登录店主的客户端和带 CSRF 令牌的请求头的 `api.owner()`、列出全部路由的 `api.routes`（逐一检查后台路由的测试用它），以及直接写入后台做不出来的数据（结账锁定的库存、过去的上架时间等）的 `api.seed`（结果仍然只通过 API 检查）。
-- **前端（`packages/web/src/**/*.test.tsx`）：** 用 React Testing Library 渲染真实的路由表（`renderRoute('/zh/')`），用 user-event 像用户那样操作，用 MSW 在网络层拦截 `/api`。模拟响应用 `test/api-mocks.ts` 里按 API 类型编写的 handler。前台每个页面的外框都会查询购物车（页头的件数），所以 `test/server.ts` 默认回答空购物车（`emptyCart`），重置 handler 后也保留；测试用 `server.use(mockApi.cart(...))` 换成别的购物车，修改购物车后要刷新的，传入返回当时购物车的函数。页面让浏览器离开 React 应用时（如去登录），测试监视 `browser.leaveFor` 看它去哪里（jsdom 不能真的跳转）。照片上传测试用 `mockApi.photoStorage` 模拟 S3；jsdom 的 `FormData`、`File` 不能由 Node 的 fetch 发送，`test/setup.ts` 在发送前把它们换成 Node 的。
+- **前端（`packages/web/src/**/*.test.tsx`）：** 用 React Testing Library 渲染真实的路由表（`renderRoute('/zh/')`），用 user-event 像用户那样操作，用 MSW 在网络层拦截 `/api`。模拟响应用 `test/api-mocks.ts` 里按 API 类型编写的 handler。前台每个页面的外框都会查询购物车（页头的件数）和店铺信息（公告栏和页脚），所以 `test/server.ts` 默认回答空购物车（`emptyCart`）和 `storeInfo`，重置 handler 后也保留；测试用 `server.use(mockApi.cart(...))` 换成别的购物车，修改购物车后要刷新的，传入返回当时购物车的函数。页面让浏览器离开 React 应用时（如去登录），测试监视 `browser.leaveFor` 看它去哪里（jsdom 不能真的跳转）。照片上传测试用 `mockApi.photoStorage` 模拟 S3；jsdom 的 `FormData`、`File` 不能由 Node 的 fetch 发送，`test/setup.ts` 在发送前把它们换成 Node 的。
 
 不给单个组件、领域对象或用例写单元测试：业务规则通过 API 的 HTTP 接口测试，界面行为通过页面测试。
 
@@ -139,7 +139,7 @@ npm run db:stop    # 停止并删除容器
 - 返回的每一行带 `lineId`（不透明的 id，修改和删除时原样回传）、当前语言的名称和规格、主照片、当前单价、数量、数量的上限（`maxQuantity`，即现在的可售数）、行金额（`lineAmountYen`）、是否可售（`available`）和购物车提示（`notices`：`unlisted`、`sold_out`、`quantity_reduced`、`price_changed`）。购物车另带 `quantity`（各行数量之和，即页头显示的件数）、`subtotalYen`、`shippingYen`、`totalYen`、`freeShippingThresholdYen`、`freeShippingRemainingYen`。金额都是含税日元，由 API 计算，前端只显示。
 - 拒绝时什么都不改，也不写 cookie：商品不存在、未上架或没有这个规格时 404 `not_found`；售罄时 409 `sold_out`；数量（加入时连同购物车里已有的）超过可售数时 409 `exceeds_available`（带 `availableStock`）；已有 20 行还要加新的一行时 409 `cart_full`（带 `maxLines`）；加入或修改数量后签名 cookie 会超过 4000 字节（浏览器约 4 KB 的上限，SKU 用日文时 20 行以内也可能超出）时 409 `cart_too_large`；修改不在购物车里的行时 404 `not_in_cart`；请求体不是 JSON 或不合格时 400 `invalid_input`。
 - 被篡改或格式不对的 cookie 当作空购物车。购物车接口不要求 CSRF 令牌（理由见 ADR 0007）。
-- 运费和免运费门槛暂时来自配置（见"环境变量"），后台的店铺设置（#16）完成后由店主编辑。
+- 运费和免运费门槛来自店铺设置（见"店铺设置与政策页面"）；店主第一次保存之前用配置的默认值（见"环境变量"）。
 - 前台：在商品详情页选规格和数量加入购物车；购物车页（`/cart`、`/zh/cart`、`/en/cart`，noindex）可以修改数量、删除行，只显示 API 返回的金额和提示；下架的行（包括规格已不存在的）只显示名称，不链接到商品页（那里已经买不到它）。商品详情页的数量不设上限（商品接口只给库存状态，不给可售数），超过可售数时由 API 拒绝（409 `exceeds_available`），页面显示还能买几件。页头的件数由包住所有前台页面的外框路由（`components/pages/store/`）读取 `GET /api/cart` 得到，读取失败时只是不显示件数；修改购物车成功后页面重新加载数据，件数随之更新。
 
 ## 结账
@@ -190,9 +190,9 @@ Stripe 用 webhook 通知付款结果，API 校验签名后处理；顾客付款
 - **付款完成**（`checkout.session.completed`）：订单从待付款变为已付款，保存顾客在付款页填写的邮箱、电话和收货地址；锁定的库存转为已售（在库数和锁定数都减去购买数量），两者在一个事务里。然后发送两封邮件。
 - **付款页过期**（`checkout.session.expired`）：订单过期，释放锁定的库存。顾客从付款页返回时已经取消的订单，收到这个通知时什么都不改。
 - **退款**（`charge.refunded`，部分退款和全额退款都会发送）：订单记录这笔付款到目前为止的已退款金额（Charge 的 `amount_refunded`），状态和库存不变。金额只增不减：重复投递或迟到的旧通知报的金额不比订单上的大，什么都不改（[ADR 0011](docs/adr/0011-refund-events.md)）。订单号来自 Charge 的 metadata；没有订单号的 Charge 和不存在的订单都忽略（返回 200）。订单上已有退款失败记录时，改为按下一条读取 Stripe 的退款列表。
-- **退款失败**（`refund.failed`，卡的退款可能先成功、后来才失败）：订单号来自退款的 metadata（网站自己做的退款），没有时读取这笔退款的 Charge。订单按 Stripe 当前的退款列表记录：已退款金额改为失败和取消以外的退款合计（会减少），每笔失败的退款按退款 ID 记一次（金额、原因、记录时间）；状态和库存不变。然后给店主发日文的退款失败通知（地址同新订单通知），发送失败时 503，Stripe 重投时补发。读取 Stripe 失败时 500，Stripe 也会重投（[ADR 0012](docs/adr/0012-order-cancellation-and-refund-failures.md)）。
+- **退款失败**（`refund.failed`，卡的退款可能先成功、后来才失败）：订单号来自退款的 metadata（网站自己做的退款），没有时读取这笔退款的 Charge。订单按 Stripe 当前的退款列表记录：已退款金额改为失败和取消以外的退款合计（会减少），每笔失败的退款按退款 ID 记一次（金额、原因、记录时间）；状态和库存不变。然后按店主通知语言给店主发退款失败通知（地址同新订单通知），发送失败时 503，Stripe 重投时补发。读取 Stripe 失败时 500，Stripe 也会重投（[ADR 0012](docs/adr/0012-order-cancellation-and-refund-failures.md)）。
 - **重复投递和不符合状态的通知：** Stripe 可能把同一个通知投递多次。订单和库存只按订单当前的状态变化一次：已付款的订单不会再次付款，也不会过期；已过期的订单不会再付款。店主已经发货的订单收到重投的付款通知时，状态和库存不变，照样补发没发出的下单确认和新订单通知。不符合订单状态的通知记录日志后忽略（返回 200）。其他类型的事件直接返回 200。
-- **邮件：** 下单确认发给顾客（用下单时的语言：日、中、英），新订单通知发给店主（日语，地址是部署设置的 `OWNER_NOTIFICATION_EMAIL`，不设置时不发）。都是 HTML 和纯文本两部分，内容有商品、规格、单价、数量、小计、运费、合计、其中消费税（floor(合计 × 10 / 110)）、收货地址；顾客的邮件附订单页链接，店主的通知附顾客的邮箱、电话和语言。订单上记录已经发出的邮件：某封发送失败时 API 返回 503，Stripe 再投递时只补发没发出的那封，已经发出的不会再发。
+- **邮件：** 下单确认发给顾客（用下单时的语言：日、中、英），新订单通知发给店主（用店铺设置的店主通知语言，默认日语；地址是部署设置的 `OWNER_NOTIFICATION_EMAIL`，不设置时不发）。都是 HTML 和纯文本两部分，内容有商品、规格、单价、数量、小计、运费、合计、其中消费税（floor(合计 × 10 / 110)）、收货地址；顾客的邮件附订单页链接，店主的通知附顾客的邮箱、电话和语言。订单上记录已经发出的邮件：某封发送失败时 API 返回 503，Stripe 再投递时只补发没发出的那封，已经发出的不会再发。
 - **感谢页：** 付款确认到达之前显示「確認中」，每 3 秒重新查询一次，最多 1 分钟；确认后显示「お支払い済み」和订单页的链接。
 - **订单页** `/orders/:orderNumber?token=…`（noindex）：邮件里的链接，令牌就是结账令牌。显示订单号、下单时间（日本时间）、状态（发货后还有快递公司和运单号）、各行和金额、其中消费税、收货地址。语言由 URL 决定，和下单时的语言无关。
 
@@ -246,6 +246,23 @@ Stripe 用 webhook 通知付款结果，API 校验签名后处理；顾客付款
 - **退款失败的处理：** 后台订单页列出每笔失败（金额、原因、记录时间）和该做的事：一般是用其他方式退款，处理后点「対応済みにする」；订单在取消中时是处理原因后点「キャンセルを続ける」，不要用其他方式退款（否则会退两次），取消完成时失败自动标为已处理。订单列表在状态后标「返金失敗」。
 - **后台页面：** `/admin/orders` 列出订单（订单号、下单时间、收货人、件数、合计、状态），可以按状态筛选；`/admin/orders/:orderNumber` 显示一个订单的全部内容，已付款的订单下方是发货表单和「キャンセルと返金」（确认一次后取消），取消进行中时显示「キャンセルを続ける」。
 - 后台商品页本来就显示每个规格的在库数和锁定数（#9）。
+
+### 店铺设置与政策页面
+
+店主在后台编辑运费、联系邮箱、店主通知语言、特商法表记的公司信息，和三个政策页面。设计见 [ADR 0013](docs/adr/0013-store-settings-and-policy-pages.md)。
+
+| 路由 | 作用 |
+| --- | --- |
+| `GET /api/store` | 前台每个页面用的店铺信息：`shippingFeeYen`、`freeShippingThresholdYen`（0 表示一律免运费）、`contactEmail`（没填时为 `null`）。缓存约 60 秒，下面两个也是 |
+| `GET /api/tokushoho` | 特商法表记的各项 `{ item, heading, text }`，只有日语，没填的项不返回 |
+| `GET /api/policies/:policy?locale=…` | 政策页面（`privacy`、`terms`、`shipping-returns`，其他 404）：`{ html, contentLocale, translated, updatedAt }`。没有译文时返回日语；还没编写时 `html` 为 `null` |
+| `GET` / `PUT /api/admin/settings` | 读取 / 保存全部店铺设置，带 `version`。读取时附上特商法表记还缺的项（`missingFromTokushoho`） |
+| `GET` / `PUT /api/admin/policies/:policy` | 读取 / 保存一个政策页面的 Markdown `{ body: { ja, zh?, en? }, version }`，日语必填，每种语言最多 20,000 字 |
+
+- 保存的规则同商品：字段不合格 400 `invalid_input`，版本过期 409 `stale_version`。
+- 购物车和结账直接读表，保存后立即生效；公告栏、页脚、特商法表记和政策页面因为缓存，可能要一两分钟后才更新。
+- Markdown 里不能写 HTML：原样显示为文字。正文的 `#` 显示为二级标题（页面标题是一级），换行保留。图片不显示。
+- 后台页面：`/admin/settings`（店铺设置）和 `/admin/settings/policies/:policy`（政策页面）。前台页面：`/tokushoho`、`/privacy`、`/terms`、`/shipping-returns`。
 
 ### 商品照片
 
@@ -322,7 +339,7 @@ cp packages/api/.env.example packages/api/.env
 | `TABLE_NAME` | DynamoDB 表名（Lambda 必须设置） | 本地开发为 `yijewelry-local` |
 | `SESSION_SECRET` | 本地开发时签名后台会话 cookie 的密钥 | 固定的开发用值 |
 | `DEV_OWNER_EMAIL` | 本地开发时以哪个邮箱登录后台 | `owner@localhost` |
-| `SHIPPING_FEE_YEN` | 可选。运费（含税日元整数），本地和 Lambda 都读取；后台能编辑店铺设置（#16）之前用它。不是整数时 API 启动即报错 | `800` |
+| `SHIPPING_FEE_YEN` | 可选。运费（含税日元整数），本地和 Lambda 都读取；店主在后台第一次保存店铺设置之前用它。不是整数时 API 启动即报错 | `800` |
 | `FREE_SHIPPING_THRESHOLD_YEN` | 可选。免运费门槛（含税日元整数），同上 | `20000` |
 | `STRIPE_SECRET_KEY` | 可选。本地开发时用的 Stripe 测试密钥（见"本地结账"）；不设置时用开发用的付款替身 | 无 |
 | `STRIPE_WEBHOOK_SECRET` | 可选。本地开发时 `stripe listen` 显示的签名密钥（`whsec_…`，见"本地结账"） | 无 |
@@ -352,7 +369,7 @@ CloudFront（一个域名）
 └── 其他路径     → S3 的 index.html（React 的 HTML 外壳，no-cache；由前端路由处理）
 ```
 
-- **API 的缓存：** CloudFront 只按 API 返回的 `Cache-Control` 缓存（`packages/api/src/interface/cache-control.ts`）：公开的目录数据约 60 秒，过期后先返回旧内容再刷新；其他所有响应都是 `no-store`。
+- **API 的缓存：** CloudFront 只按 API 返回的 `Cache-Control` 缓存（`packages/api/src/interface/cache-control.ts`）：公开的数据（商品目录、店铺信息、特商法表记、政策页面）约 60 秒，过期后先返回旧内容再刷新；其他所有响应都是 `no-store`。
 - **前端上传：** 部署时先上传带哈希的文件，再上传 `index.html` 并使 CloudFront 上的旧版本失效，所以新版本立即生效。旧的哈希文件和商品照片不会被删除。
 - **照片上传：** 店主的浏览器用 API 签发的预签名 POST 把照片直接上传到存储桶的 `images/products/` 下。存储桶允许来自网站的跨域 POST（没有自定义域名时允许任何 `https://*.cloudfront.net`，因为存储桶无法引用依赖它的分配的域名；授权上传的是签名的策略，不是 CORS）。Lambda 只能写 `images/products/*`。
 - **两个阶段的区别：** 同一套代码，资源名由 CDK 自动生成，互不冲突。production 的表和存储桶在删除栈时保留，表开启删除保护；staging 的会一起删除。

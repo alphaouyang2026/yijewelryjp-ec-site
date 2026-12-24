@@ -16,7 +16,7 @@ import { sesMailer } from './ordering/infrastructure/ses-mailer';
 import { stripePayments } from './ordering/infrastructure/stripe-payments';
 import { readSecretString } from './platform/secrets-manager';
 import { systemClock } from './shared-kernel/clock';
-import { configuredStoreSettings, shippingRatesFromEnv } from './store/infrastructure/configured-store-settings';
+import { storeConfigFromEnv } from './store/infrastructure/store-config-from-env';
 
 // Set by packages/infra (lib/shop-stack.ts).
 const env = requiredEnv(
@@ -41,8 +41,9 @@ const [clientSecret, sessionSecret, stripeSecretKey, stripeWebhookSecret] = awai
   readSecretString(secrets, env.STRIPE_WEBHOOK_SECRET_ARN),
 ]);
 
-// The notices' address; the stack sets it from the stage's OWNER_NOTIFICATION_EMAIL, if any.
-const ownerNotificationEmail = process.env.OWNER_NOTIFICATION_EMAIL || undefined;
+// The stack sets OWNER_NOTIFICATION_EMAIL from the stage's, if any. SHIPPING_FEE_YEN and
+// FREE_SHIPPING_THRESHOLD_YEN may set the shipping rates until the owner saves some; the stack sets neither.
+const storeConfig = storeConfigFromEnv(process.env);
 
 const app = createApp({
   ...dynamoDbAdapters({ client: new DynamoDBClient({}), tableName: env.TABLE_NAME }),
@@ -57,17 +58,13 @@ const app = createApp({
     returnUrls: adminReturnUrls(env.SITE_URL),
   }),
   signedCookies: signedCookies(sessionSecret),
-  // SHIPPING_FEE_YEN and FREE_SHIPPING_THRESHOLD_YEN may set other rates; the stack sets neither.
-  storeSettings: configuredStoreSettings({
-    shippingRates: shippingRatesFromEnv(process.env),
-    ownerNotificationEmail,
-  }),
+  storeConfig,
   // The owner puts the account's secret key and the webhook's signing secret in the secrets: test mode on staging (README).
   payments: stripePayments(stripeSecretKey, stripeWebhookSecret),
   orderPageUrls: orderPageUrls(env.SITE_URL),
   // MAIL_FROM is set when the stage has a domain, whose SES identity the stack creates; without one, nothing can be sent.
   mailer: process.env.MAIL_FROM
-    ? sesMailer(new SESv2Client({}), { from: process.env.MAIL_FROM, replyTo: ownerNotificationEmail })
+    ? sesMailer(new SESv2Client({}), { from: process.env.MAIL_FROM, replyTo: storeConfig.ownerNotificationEmail })
     : consoleMailer(),
 });
 

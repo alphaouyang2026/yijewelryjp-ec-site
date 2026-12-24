@@ -9,7 +9,7 @@ import { SectionHeading } from '../../molecules/SectionHeading';
 import { ShippingAddress } from '../../molecules/ShippingAddress';
 import { OrderLines } from '../../organisms/OrderLines';
 import { StoreLayout } from '../../templates/StoreLayout';
-import { useCartQuantity } from '../store/storeFrame';
+import { useStoreFrame } from '../store/storeFrame';
 import styles from './OrderPage.module.css';
 import type { orderLoader } from './orderLoader';
 
@@ -26,7 +26,7 @@ export function OrderPage() {
   const locale = useLocale();
 
   return (
-    <StoreLayout categories={categories} cartQuantity={useCartQuantity()}>
+    <StoreLayout categories={categories} {...useStoreFrame()}>
       <title>{`${text.title} | ${BRAND_NAME}`}</title>
       <meta name="robots" content="noindex" />
       <div className={styles.page}>

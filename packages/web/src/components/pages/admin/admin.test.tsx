@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { browser } from '../../../browser';
-import { mockApi, ownerSession } from '../../../test/api-mocks';
+import { mockApi, ownerSession, storeSettings } from '../../../test/api-mocks';
 import { linkHrefs, linkTexts } from '../../../test/queries';
 import { renderRoute } from '../../../test/render';
 import { server } from '../../../test/server';
@@ -41,8 +41,8 @@ test('a signed-in owner sees the admin’s navigation, who is signed in, and a w
   expect(screen.getByRole('button', { name: 'ログアウト' })).toBeInTheDocument();
 });
 
-test('admin sections not built yet show a placeholder, and the navigation marks the current one', async () => {
-  server.use(mockApi.adminSession(ownerSession));
+test('the navigation opens a section and marks it as the current one', async () => {
+  server.use(mockApi.adminSession(ownerSession), mockApi.adminSettings(storeSettings));
   const user = userEvent.setup();
   renderRoute('/admin');
   const nav = await screen.findByRole('navigation', { name: '管理メニュー' });
@@ -50,7 +50,6 @@ test('admin sections not built yet show a placeholder, and the navigation marks 
   await user.click(within(nav).getByRole('link', { name: 'ショップ設定' }));
 
   expect(await screen.findByRole('heading', { level: 1, name: 'ショップ設定' })).toBeInTheDocument();
-  expect(screen.getByText('この画面は準備中です。')).toBeInTheDocument();
   expect(within(nav).getByRole('link', { name: 'ショップ設定' })).toHaveAttribute('aria-current', 'page');
   expect(within(nav).getByRole('link', { name: '商品' })).not.toHaveAttribute('aria-current');
 });
@@ -63,7 +62,6 @@ test.each([
     links: ['商品', '类别', '订单', '店铺设置'],
     hrefs: ['/zh/admin/products', '/zh/admin/categories', '/zh/admin/orders', '/zh/admin/settings'],
     heading: '店铺设置',
-    comingSoon: '此页面正在准备中。',
     signOut: '退出登录',
   },
   {
@@ -73,11 +71,10 @@ test.each([
     links: ['Products', 'Categories', 'Orders', 'Store settings'],
     hrefs: ['/en/admin/products', '/en/admin/categories', '/en/admin/orders', '/en/admin/settings'],
     heading: 'Store settings',
-    comingSoon: 'This page is coming soon.',
     signOut: 'Sign out',
   },
 ])('$path shows the admin in its locale', async (text) => {
-  server.use(mockApi.adminSession(ownerSession));
+  server.use(mockApi.adminSession(ownerSession), mockApi.adminSettings(storeSettings));
 
   renderRoute(text.path);
 
@@ -85,13 +82,12 @@ test.each([
   expect(linkTexts(nav)).toEqual(text.links);
   expect(linkHrefs(nav)).toEqual(text.hrefs);
   expect(await screen.findByRole('heading', { level: 1, name: text.heading })).toBeInTheDocument();
-  expect(screen.getByText(text.comingSoon)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: text.signOut })).toBeInTheDocument();
   expect(document.documentElement).toHaveAttribute('lang', text.lang);
 });
 
 test('switching the locale in the admin stays on the same admin page', async () => {
-  server.use(mockApi.adminSession(ownerSession));
+  server.use(mockApi.adminSession(ownerSession), mockApi.adminSettings(storeSettings));
   const user = userEvent.setup();
   renderRoute('/admin/settings');
   const switcher = await screen.findByRole('navigation', { name: '言語' });

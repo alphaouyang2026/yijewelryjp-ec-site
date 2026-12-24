@@ -1,3 +1,4 @@
+import type { PolicyKind } from '@yi/api';
 import type { OrderStatus, ProductSort, ProductStatus } from './api';
 import { DEFAULT_PRODUCT_SORT } from './productSorts';
 
@@ -36,10 +37,9 @@ export const paths = {
     const list = category === undefined ? '/products' : `/categories/${category}`;
     return page(sort === DEFAULT_PRODUCT_SORT ? list : `${list}?sort=${sort}`);
   },
-  shippingReturns: page('/shipping-returns'),
   tokushoho: page('/tokushoho'),
-  privacy: page('/privacy'),
-  terms: page('/terms'),
+  /** A policy page: /privacy, /terms or /shipping-returns. */
+  policy: (policy: PolicyKind) => page(`/${policy}`),
   admin: page('/admin'),
   adminSection: (section: AdminSection) => page(`/admin/${section}`),
   /** The admin's product list: every product, or those in `status`. */
@@ -51,17 +51,15 @@ export const paths = {
   adminOrders: ({ status }: { status?: OrderStatus } = {}) =>
     page(status === undefined ? '/admin/orders' : `/admin/orders?status=${status}`),
   adminOrder: (orderNumber: string) => page(`/admin/orders/${orderNumber}`),
+  adminPolicy: (policy: PolicyKind) => page(`/admin/settings/policies/${policy}`),
 };
+
+/** Every policy page: a Record, so type checking fails if it leaves out one the API has. */
+const POLICY_PAGES: Record<PolicyKind, true> = { 'shipping-returns': true, privacy: true, terms: true };
+
+/** The policy pages, in the admin's order. */
+export const POLICIES = Object.keys(POLICY_PAGES) as PolicyKind[];
 
 /** The admin's sections, in its navigation's order. */
 export const ADMIN_SECTIONS = ['products', 'categories', 'orders', 'settings'] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
-
-/** The route handle of an admin section's page (app/routes.ts), naming the section. */
-export type AdminSectionHandle = { adminSection: AdminSection };
-
-/** The admin section a route's `handle` names; undefined when it names none. */
-export function adminSectionOf(handle: unknown): AdminSection | undefined {
-  if (typeof handle !== 'object' || handle === null || !('adminSection' in handle)) return undefined;
-  return ADMIN_SECTIONS.find((section) => section === handle.adminSection);
-}

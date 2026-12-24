@@ -1,5 +1,5 @@
-import type { ProductTextField } from '@yi/api';
-import type { AdminProduct, FieldErrorCode, InvalidInput, NewProduct } from './api';
+import type { ProductTextField, TokushohoField } from '@yi/api';
+import type { AdminProduct, AdminStoreSettings, FieldErrorCode, InvalidInput, NewProduct, StoreSettingsEdit } from './api';
 import type { Locale } from './i18n/locales';
 
 // The admin's forms: what their fields hold, and how that turns into the
@@ -141,5 +141,52 @@ export function productContent(values: ProductFormValues): Omit<NewProduct, 'slu
       onHandStock: numberAsTyped(variant.onHandStock),
     })),
     photos: values.photos.map((photo) => ({ key: photo.key, alt: photo.alt })),
+  };
+}
+
+/**
+ * The items of the tokushoho notice the owner writes, in the form's order: a
+ * Record, so type checking fails if it leaves out an item the API has.
+ */
+const TOKUSHOHO_ITEMS: Record<TokushohoField, true> = {
+  sellerName: true,
+  representative: true,
+  address: true,
+  phone: true,
+  extraCharges: true,
+  paymentMethods: true,
+  paymentTiming: true,
+  deliveryTiming: true,
+  returns: true,
+};
+
+export const TOKUSHOHO_FIELDS = Object.keys(TOKUSHOHO_ITEMS) as TokushohoField[];
+
+/** The store settings as the form edits them, the amounts as typed. */
+export type SettingsFormValues = {
+  shippingFeeYen: string;
+  freeShippingThresholdYen: string;
+  contactEmail: string;
+  ownerNoticeLocale: Locale;
+  tokushoho: Record<TokushohoField, string>;
+};
+
+/** The stored settings' form. */
+export function settingsValues(settings: AdminStoreSettings): SettingsFormValues {
+  return {
+    shippingFeeYen: String(settings.shippingFeeYen),
+    freeShippingThresholdYen: String(settings.freeShippingThresholdYen),
+    contactEmail: settings.contactEmail,
+    ownerNoticeLocale: settings.ownerNoticeLocale,
+    tokushoho: { ...settings.tokushoho },
+  };
+}
+
+/** The settings as the API takes them. */
+export function settingsContent(values: SettingsFormValues): Omit<StoreSettingsEdit, 'version'> {
+  return {
+    ...values,
+    shippingFeeYen: numberAsTyped(values.shippingFeeYen),
+    freeShippingThresholdYen: numberAsTyped(values.freeShippingThresholdYen),
   };
 }

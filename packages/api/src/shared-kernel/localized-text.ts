@@ -8,6 +8,10 @@ export type LocalizedText = Readonly<{ ja: string } & Partial<Record<Exclude<Loc
 
 /** The text in `locale`, or the Japanese text when that translation is missing or blank. */
 export function textIn(text: LocalizedText, locale: Locale): string {
-  const translation = text[locale];
-  return translation?.trim() ? translation : text.ja;
+  return text[contentLocale(text, locale)] ?? text.ja;
+}
+
+/** The locale `textIn` finds the text in: `locale`, or Japanese when that translation is missing or blank. */
+export function contentLocale(text: LocalizedText, locale: Locale): Locale {
+  return text[locale]?.trim() ? locale : 'ja';
 }
