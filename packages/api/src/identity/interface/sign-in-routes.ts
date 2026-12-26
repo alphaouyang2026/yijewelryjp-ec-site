@@ -2,6 +2,7 @@ import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import * as z from 'zod';
 import { localeQueryWith } from '../../interface/locale-query';
+import type { Logger } from '../../shared-kernel/logger';
 import type { BeginSignIn, FinishSignIn } from '../application/sign-in';
 import type { SessionCookie } from './session-cookie';
 import type { SignInCookie } from './sign-in-cookie';
@@ -26,11 +27,13 @@ export function signInRoutes({
   finishSignIn,
   signInCookie,
   sessionCookie,
+  logger,
 }: {
   beginSignIn: BeginSignIn;
   finishSignIn: FinishSignIn;
   signInCookie: SignInCookie;
   sessionCookie: SessionCookie;
+  logger: Logger;
 }) {
   return new Hono()
     .get('/sign-in', signInQuery, async (c) => {
@@ -46,7 +49,7 @@ export function signInRoutes({
       // A provider error (e.g. access_denied when the owner cancels) means no code, whatever else came with it.
       const result = await finishSignIn({ code: error === undefined ? code : undefined, state, pending });
       if (!result.signedIn) {
-        console.warn('Admin sign-in failed', { providerError: error ?? null, pending: Boolean(pending) });
+        logger.warn('admin_sign_in_failed', { providerError: error ?? null, pending: Boolean(pending) });
         return c.redirect(result.failedPage, 302);
       }
 

@@ -18,6 +18,7 @@ import type { ShippingRates } from '../../src/store/domain/store-settings';
 import { catalogSeed } from './catalog-seed';
 import type { Owner } from '../../src/identity/domain/owner';
 import { createInMemoryAdminIdentity } from './in-memory-admin-identity';
+import { createInMemoryLogger } from './in-memory-logger';
 import { createInMemoryMailer } from './in-memory-mailer';
 import { createInMemoryPayments } from './in-memory-payments';
 import { createTestClock } from './test-clock';
@@ -115,7 +116,7 @@ function faultyUnitsOfWork(start: StartUnitOfWork, faults: CommitFault[]): Start
  * TEST_SHIPPING_RATES until a test saves the store settings (support/store-settings.ts),
  * an in-memory payment service whose
  * sessions tests can read, and an in-memory mail service whose outbox they
- * can. The test-only routes are mounted too, and `seed` puts data the API
+ * can, and the API's log, which they can read. The test-only routes are mounted too, and `seed` puts data the API
  * cannot create yet into the table.
  */
 export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
@@ -124,6 +125,7 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
   const adminIdentity = createInMemoryAdminIdentity();
   const payments = createInMemoryPayments();
   const mailer = createInMemoryMailer();
+  const logger = createInMemoryLogger();
   const adapters = dynamoDbAdapters(db);
   const commitFaults: CommitFault[] = [];
   const app = createTestApp({
@@ -134,6 +136,7 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
       bucket: TEST_PHOTO_BUCKET,
     }),
     clock,
+    logger,
     adminIdentity,
     signedCookies: signedCookies(TEST_COOKIE_SECRET),
     storeConfig: {
@@ -157,6 +160,7 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
   beforeEach(() => {
     clock.set(DEFAULT_NOW);
     mailer.outbox.length = 0;
+    logger.lines.length = 0;
     commitFaults.length = 0;
   });
 
@@ -169,6 +173,8 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
     payments,
     /** The mail service, with the emails the API sent. */
     mailer,
+    /** What the API logged, as production writes it. */
+    logger,
     /** What happens to the next units of work the API commits, in turn; any after them commit as usual. */
     failNextCommits(...faults: CommitFault[]) {
       commitFaults.push(...faults);

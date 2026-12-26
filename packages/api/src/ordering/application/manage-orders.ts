@@ -1,6 +1,7 @@
 import type { Clock } from '../../shared-kernel/clock';
 import type { Locale } from '../../shared-kernel/locale';
 import { textIn } from '../../shared-kernel/localized-text';
+import type { Logger } from '../../shared-kernel/logger';
 import type { Mailer } from '../domain/mailer';
 import {
   isCancelling,
@@ -15,7 +16,7 @@ import {
 } from '../domain/order';
 import type { OrderPageUrls } from '../domain/order-page-urls';
 import { shippingNoticeEmail } from './order-emails';
-import { withSentEmail } from './sent-emails';
+import { sendOrderEmail, withSentEmail } from './sent-emails';
 import { orderPageView, type OrderPageView } from './order-page';
 
 export { CARRIERS, ORDER_STATUSES } from '../domain/order';
@@ -117,7 +118,7 @@ export type ShipOrder = (command: {
   | { outcome: 'invalid_status_transition' }
 >;
 
-type ShippingDeps = { orders: OrderRepository; mailer: Mailer; orderPageUrls: OrderPageUrls };
+type ShippingDeps = { orders: OrderRepository; mailer: Mailer; orderPageUrls: OrderPageUrls; logger: Logger };
 
 /**
  * Use case: the owner ships a paid order, by a carrier with a tracking
@@ -138,6 +139,7 @@ export function shipOrder(deps: ShippingDeps & { clock: Clock }): ShipOrder {
     if (!shipped) return { outcome: 'invalid_status_transition' };
     const stored = await deps.orders.update(shipped);
     if (stored === 'stale') return { outcome: 'stale' };
+    deps.logger.info('order_shipped', { orderId: stored.id, carrier });
     return { outcome: 'shipped', order: adminOrderView(await withShippingNotice(deps, stored), locale) };
   };
 }
@@ -170,13 +172,9 @@ async function withShippingNotice(deps: ShippingDeps, order: Order): Promise<Ord
   const { customer, shipment } = order;
   if (order.sentEmails.includes('shipping_notice')) return order;
   if (!customer || !shipment) throw new Error(`Shipped order ${order.id} has no customer or shipment`);
-  try {
-    await deps.mailer.send(shippingNoticeEmail(order, customer, shipment, deps.orderPageUrls.status(order.locale, order)));
-  } catch (error) {
-    console.error('Sending an email about an order failed', { orderId: order.id, email: 'shipping_notice', error });
-    return order;
-  }
-  return withSentEmail(deps, order, 'shipping_notice');
+  const email = shippingNoticeEmail(order, customer, shipment, deps.orderPageUrls.status(order.locale, order));
+  const sent = await sendOrderEmail(deps, email, { orderId: order.id, kind: 'shipping_notice' });
+  return sent ? withSentEmail(deps, order, 'shipping_notice') : order;
 }
 
 export type ResolveRefundFailures = (command: {
@@ -205,7 +203,11 @@ export type ResolveRefundFailures = (command: {
  * are. Not while the order is being cancelled: refunding another way then
  * would refund the customer twice once the cancellation is continued.
  */
-export function resolveRefundFailures(deps: { orders: OrderRepository; clock: Clock }): ResolveRefundFailures {
+export function resolveRefundFailures(deps: {
+  orders: OrderRepository;
+  clock: Clock;
+  logger: Logger;
+}): ResolveRefundFailures {
   return async ({ orderNumber, version, locale }) => {
     const order = await deps.orders.byId(orderNumber);
     if (!order) return { outcome: 'not_found' };
@@ -215,6 +217,7 @@ export function resolveRefundFailures(deps: { orders: OrderRepository; clock: Cl
     if (!resolved) return { outcome: 'resolved', order: adminOrderView(order, locale) };
     const stored = await deps.orders.update(resolved);
     if (stored === 'stale') return { outcome: 'stale' };
+    deps.logger.info('order_refund_failures_resolved', { orderId: stored.id });
     return { outcome: 'resolved', order: adminOrderView(stored, locale) };
   };
 }

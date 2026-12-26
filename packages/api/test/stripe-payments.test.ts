@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { describe, expect, test } from 'vitest';
 import { stripePayments } from '../src/ordering/infrastructure/stripe-payments';
 import { yen } from '../src/shared-kernel/money';
+import { createInMemoryLogger } from './support/in-memory-logger';
 
 /** The webhook endpoint's signing secret, which Stripe signs the events with. */
 const WEBHOOK_SECRET = 'whsec_test';
@@ -55,7 +56,12 @@ function stripeStandIn({
     }
     return Response.json({ error: { type: 'invalid_request_error', message: 'No such object' } }, { status: 404 });
   };
-  const payments = stripePayments('sk_test_standin', WEBHOOK_SECRET, Stripe.createFetchHttpClient(fetchFn));
+  const payments = stripePayments({
+    secretKey: 'sk_test_standin',
+    webhookSecret: WEBHOOK_SECRET,
+    logger: createInMemoryLogger(),
+    httpClient: Stripe.createFetchHttpClient(fetchFn),
+  });
   return { payments, requests };
 }
 
@@ -129,6 +135,7 @@ describe('Stripe reports a refund failed: the adapter finds its order', () => {
     const { payload, headers } = await signedRefundFailedEvent({}, 'whsec_someone_else');
 
     expect(await payments.verifyEvent(payload, headers)).toBe('invalid');
+    expect(await payments.verifyEvent(payload, new Headers())).toBe('unsigned');
     expect(requests).toEqual([]);
   });
 });

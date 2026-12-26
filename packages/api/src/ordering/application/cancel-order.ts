@@ -1,6 +1,7 @@
 import type { ReturnSoldStock } from '../../catalog/application/stock-reservations';
 import type { Clock } from '../../shared-kernel/clock';
 import type { Locale } from '../../shared-kernel/locale';
+import type { Logger } from '../../shared-kernel/logger';
 import type { StartUnitOfWork, UnitOfWork } from '../../shared-kernel/unit-of-work';
 import type { Mailer } from '../domain/mailer';
 import {
@@ -15,7 +16,7 @@ import type { OrderPageUrls } from '../domain/order-page-urls';
 import type { Payments } from '../domain/payments';
 import { adminOrderView, type AdminOrderView } from './manage-orders';
 import { cancellationNoticeEmail } from './order-emails';
-import { withSentEmail } from './sent-emails';
+import { sendOrderEmail, withSentEmail } from './sent-emails';
 
 /**
  * How many times a write is made again, the order read anew, when something
@@ -31,6 +32,7 @@ type Deps = {
   mailer: Mailer;
   orderPageUrls: OrderPageUrls;
   clock: Clock;
+  logger: Logger;
 };
 
 export type CancelOrder = (command: {
@@ -79,6 +81,7 @@ export function cancelOrder(deps: Deps): CancelOrder {
       const stored = await deps.orders.update(started);
       if (stored === 'stale') return { outcome: 'stale' };
       marked = stored;
+      deps.logger.info('order_cancellation_started', { orderId: marked.id });
     }
 
     const { checkoutSessionId } = marked;
@@ -124,22 +127,27 @@ async function cancelRefunded(
     const cancelled = cancelledOrder(latest, unreturned, deps.clock.now());
     if (!cancelled) throw new Error(`Order ${latest.id} could not be cancelled`);
     deps.orders.updateIn(unit, cancelled);
-    const committed = await commit(unit, latest.id);
+    const committed = await commit(deps, unit, latest.id);
     if (committed === 'conflict') continue;
     // When the answer was lost, the order says whether the unit was committed.
     const stored = committed === 'committed' ? { ...cancelled, version: cancelled.version + 1 } : await deps.orders.byId(latest.id);
     if (stored?.status !== 'cancelled') continue;
+    deps.logger.info('order_cancelled', { orderId: stored.id, refundedYen: stored.refunded.yen });
     return { outcome: 'cancelled', order: adminOrderView(await withCancellationNotice(deps, stored), locale) };
   }
   return { outcome: 'processing', order: adminOrderView(latest, locale) };
 }
 
 /** Commits `unit`; 'unknown' if the database's answer was lost (logged), so it may or may not be committed. */
-async function commit(unit: UnitOfWork, orderId: string): Promise<'committed' | 'conflict' | 'unknown'> {
+async function commit(
+  { logger }: Pick<Deps, 'logger'>,
+  unit: UnitOfWork,
+  orderId: string,
+): Promise<'committed' | 'conflict' | 'unknown'> {
   try {
     return await unit.commit();
   } catch (error) {
-    console.warn('Cancelling an order may not have been committed', { orderId, error });
+    logger.warn('order_cancellation_outcome_unknown', { orderId, error });
     return 'unknown';
   }
 }
@@ -160,7 +168,10 @@ async function refundRefused(deps: Deps, marked: Order, locale: Locale): ReturnT
     if (!latest) throw new Error(`Order ${marked.id} disappeared while it was cancelled`);
     const dropped = dropCancellation(latest);
     if (!dropped) return { outcome: 'refund_refused' };
-    if ((await deps.orders.update(dropped)) !== 'stale') return { outcome: 'refund_refused' };
+    if ((await deps.orders.update(dropped)) !== 'stale') {
+      deps.logger.warn('order_refund_refused', { orderId: marked.id });
+      return { outcome: 'refund_refused' };
+    }
   }
   return processing(deps, marked, locale);
 }
@@ -176,7 +187,7 @@ export type SendCancellationNotice = (command: { orderNumber: string; locale: Lo
  * Use case: the owner sends a cancelled order's notice that could not be sent
  * when it was cancelled. Sent once: a notice sent already is not sent again.
  */
-export function sendCancellationNotice(deps: Pick<Deps, 'orders' | 'mailer' | 'orderPageUrls'>): SendCancellationNotice {
+export function sendCancellationNotice(deps: Pick<Deps, 'orders' | 'mailer' | 'orderPageUrls' | 'logger'>): SendCancellationNotice {
   return async ({ orderNumber, locale }) => {
     const order = await deps.orders.byId(orderNumber);
     if (!order) return { outcome: 'not_found' };
@@ -190,17 +201,13 @@ export function sendCancellationNotice(deps: Pick<Deps, 'orders' | 'mailer' | 'o
  * on it; as it is if it went already, or if the mail service fails (logged).
  */
 async function withCancellationNotice(
-  deps: Pick<Deps, 'orders' | 'mailer' | 'orderPageUrls'>,
+  deps: Pick<Deps, 'orders' | 'mailer' | 'orderPageUrls' | 'logger'>,
   order: Order,
 ): Promise<Order> {
   const { customer } = order;
   if (order.sentEmails.includes('cancellation_notice')) return order;
   if (!customer) throw new Error(`Cancelled order ${order.id} has no customer`);
-  try {
-    await deps.mailer.send(cancellationNoticeEmail(order, customer, deps.orderPageUrls.status(order.locale, order)));
-  } catch (error) {
-    console.error('Sending an email about an order failed', { orderId: order.id, email: 'cancellation_notice', error });
-    return order;
-  }
-  return withSentEmail(deps, order, 'cancellation_notice');
+  const email = cancellationNoticeEmail(order, customer, deps.orderPageUrls.status(order.locale, order));
+  const sent = await sendOrderEmail(deps, email, { orderId: order.id, kind: 'cancellation_notice' });
+  return sent ? withSentEmail(deps, order, 'cancellation_notice') : order;
 }

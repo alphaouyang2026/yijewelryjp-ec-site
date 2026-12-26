@@ -10,10 +10,11 @@ import { dynamoDbAdapters } from './dynamodb-adapters';
 import { adminReturnUrls } from './identity/infrastructure/admin-urls';
 import { cognitoAdminIdentity } from './identity/infrastructure/cognito-admin-identity';
 import { signedCookies } from './interface/signed-cookies';
-import { consoleMailer } from './ordering/infrastructure/console-mailer';
 import { orderPageUrls } from './ordering/infrastructure/order-page-urls';
 import { sesMailer } from './ordering/infrastructure/ses-mailer';
 import { stripePayments } from './ordering/infrastructure/stripe-payments';
+import { unsentMailer } from './ordering/infrastructure/unsent-mailer';
+import { consoleLogger } from './platform/console-logger';
 import { readSecretString } from './platform/secrets-manager';
 import { systemClock } from './shared-kernel/clock';
 import { storeConfigFromEnv } from './store/infrastructure/store-config-from-env';
@@ -45,27 +46,31 @@ const [clientSecret, sessionSecret, stripeSecretKey, stripeWebhookSecret] = awai
 // FREE_SHIPPING_THRESHOLD_YEN may set the shipping rates until the owner saves some; the stack sets neither.
 const storeConfig = storeConfigFromEnv(process.env);
 
+const logger = consoleLogger();
+
 const app = createApp({
   ...dynamoDbAdapters({ client: new DynamoDBClient({}), tableName: env.TABLE_NAME }),
   // Upload forms are signed with the function's own credentials, which may put photos into the bucket.
   photoStorage: s3PhotoStorage({ client: new S3Client({}), bucket: env.PHOTO_BUCKET }),
   clock: systemClock,
+  logger,
   adminIdentity: cognitoAdminIdentity({
     domainUrl: env.COGNITO_DOMAIN_URL,
     userPoolId: env.COGNITO_USER_POOL_ID,
     clientId: env.COGNITO_CLIENT_ID,
     clientSecret,
     returnUrls: adminReturnUrls(env.SITE_URL),
+    logger,
   }),
   signedCookies: signedCookies(sessionSecret),
   storeConfig,
   // The owner puts the account's secret key and the webhook's signing secret in the secrets: test mode on staging (README).
-  payments: stripePayments(stripeSecretKey, stripeWebhookSecret),
+  payments: stripePayments({ secretKey: stripeSecretKey, webhookSecret: stripeWebhookSecret, logger }),
   orderPageUrls: orderPageUrls(env.SITE_URL),
   // MAIL_FROM is set when the stage has a domain, whose SES identity the stack creates; without one, nothing can be sent.
   mailer: process.env.MAIL_FROM
     ? sesMailer(new SESv2Client({}), { from: process.env.MAIL_FROM, replyTo: storeConfig.ownerNotificationEmail })
-    : consoleMailer(),
+    : unsentMailer(logger),
 });
 
 export const handler = handle(app);

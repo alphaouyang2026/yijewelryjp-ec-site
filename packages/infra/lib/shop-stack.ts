@@ -38,7 +38,7 @@ import {
   UserPoolClientIdentityProvider,
 } from 'aws-cdk-lib/aws-cognito';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
-import { Architecture, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { Architecture, LoggingFormat, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { AaaaRecord, ARecord, CnameRecord, HostedZone, MxRecord, RecordTarget, TxtRecord } from 'aws-cdk-lib/aws-route53';
@@ -48,6 +48,7 @@ import { BucketDeployment, CacheControl, Source } from 'aws-cdk-lib/aws-s3-deplo
 import { Secret } from 'aws-cdk-lib/aws-secretsmanager';
 import { EmailIdentity, Identity } from 'aws-cdk-lib/aws-ses';
 import type { Construct } from 'constructs';
+import { Alerts } from './alerts';
 import type { DeployConfig } from './config';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -167,6 +168,10 @@ export class ShopStack extends Stack {
 
     // --- API -----------------------------------------------------------------
 
+    const apiLogs = new LogGroup(this, 'ApiLogs', {
+      retention: isProduction ? RetentionDays.THREE_MONTHS : RetentionDays.ONE_MONTH,
+      removalPolicy,
+    });
     const api = new NodejsFunction(this, 'Api', {
       description: `Y&I Jewelry API (${config.stage})`,
       entry: apiEntry,
@@ -190,10 +195,9 @@ export class ShopStack extends Stack {
         // Lets CommonJS dependencies bundled into the ES module call require().
         banner: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
       },
-      logGroup: new LogGroup(this, 'ApiLogs', {
-        retention: isProduction ? RetentionDays.THREE_MONTHS : RetentionDays.ONE_MONTH,
-        removalPolicy,
-      }),
+      logGroup: apiLogs,
+      // Each line a JSON object, what the API logs under `message` (packages/api/src/platform/console-logger.ts).
+      loggingFormat: LoggingFormat.JSON,
     });
     // Read/write includes dynamodb:DescribeTable, which the health check uses.
     table.grantReadWriteData(api);
@@ -492,7 +496,7 @@ export class ShopStack extends Stack {
     // MAIL FROM subdomain of it (an MX record and its SPF record), so DMARC
     // passes on both DKIM and SPF. The domain's own mailboxes (MX, SPF, DMARC
     // at the zone apex) are not this stack's. Without a domain the API sends
-    // nothing, only logs each email.
+    // nothing, only logs that it did not.
     if (config.domain && zone) {
       const mailDomain = config.domain.domainName;
       const mailFromDomain = `mail.${mailDomain}`;
@@ -513,6 +517,10 @@ export class ShopStack extends Stack {
       mailIdentity.grantSendEmail(api);
       api.addEnvironment('MAIL_FROM', `Y&I Jewelry <noreply@${mailDomain}>`);
     }
+
+    // --- Alerts -----------------------------------------------------------------
+
+    new Alerts(this, 'Alerts', { config, api, apiLogs, httpApi });
 
     new CfnOutput(this, 'SiteUrl', { value: siteUrl });
     new CfnOutput(this, 'AdminUrl', { value: `${siteUrl}/admin` });

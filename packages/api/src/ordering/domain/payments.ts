@@ -93,7 +93,8 @@ export interface Payments {
   refundState(request: { checkoutSessionId: string }): Promise<RefundState>;
   /**
    * The event a request to the webhook delivers, with its body `payload` and
-   * `headers`; 'invalid' unless the service signed it, as no one else can.
+   * `headers`; 'invalid' unless the service signed it, as no one else can,
+   * and 'unsigned' if it does not even claim to be signed.
    */
-  verifyEvent(payload: string, headers: Headers): Promise<PaymentEvent | 'invalid'>;
+  verifyEvent(payload: string, headers: Headers): Promise<PaymentEvent | 'invalid' | 'unsigned'>;
 }

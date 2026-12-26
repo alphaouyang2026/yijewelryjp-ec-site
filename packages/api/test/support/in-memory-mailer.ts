@@ -19,7 +19,8 @@ export function createInMemoryMailer(): InMemoryMailer {
     async send(email) {
       if (failNext && (failNext.to === undefined || failNext.to === email.to)) {
         failNext = undefined;
-        throw new Error('The mail service is unavailable');
+        // SES names the recipient it refuses.
+        throw new Error(`The mail service refused to send to ${email.to}`);
       }
       outbox.push(email);
       const act = meanwhile;
