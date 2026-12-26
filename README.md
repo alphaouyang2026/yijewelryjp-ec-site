@@ -16,14 +16,14 @@ npm workspaces 的 monorepo：
 
 ```
 packages/api/src/
-├── shared-kernel/    共享内核：金额（Money）、语言（Locale）、多语言文本（LocalizedText）、时钟（Clock）
+├── shared-kernel/    共享内核：金额（Money）、语言（Locale）、多语言文本（LocalizedText）、时钟（Clock）、日志（Logger）
 ├── interface/        各上下文接口层共用的部件：locale 查询参数和 JSON 请求体的 Zod 校验（字段错误的格式）、后台表单共用的字段规则、缓存规则
 ├── catalog/          商品目录 ┐
 ├── ordering/         订单     │ 限界上下文，各有四层：
 ├── store/            店铺     │   domain/ application/ infrastructure/ interface/
 ├── identity/         店主身份 ┘
 ├── operations/       健康检查（不是上下文，按同样的方式分层）
-├── platform/         基础设施层用的技术部件：DynamoDB 单表、读取 Secrets Manager；dynamodb-local.ts 只供本地开发和测试使用
+├── platform/         基础设施层用的技术部件：DynamoDB 单表、读取 Secrets Manager、写日志；dynamodb-local.ts 只供本地开发和测试使用
 ├── app.ts            createApp：把注入的适配器交给各用例，挂上各模块的路由
 ├── dynamodb-adapters.ts  DynamoDB 上的仓储和表探测
 ├── local.ts          本地入口（Node.js + DynamoDB Local，店主登录用开发用身份，见"后台登录"）
@@ -36,8 +36,9 @@ packages/api/src/
 - 依赖方向：接口层 → 应用层 → 领域层；基础设施层实现领域层定义的接口。
 - 领域层和应用层不使用 Hono、Zod、AWS SDK 和 `platform`；Hono 路由和 Zod 校验只在接口层（包括共用的 `interface`），AWS SDK 调用和 `platform` 只在基础设施层。
 - 上下文之间只通过对方的应用层交互；共享内核、`interface` 和 `platform` 不引用任何上下文。
-- 入口负责组装：选择适配器（DynamoDB 仓储、时钟、AdminIdentity），通过 `createApp` 注入应用层。测试用同样的方式注入。
-- 开发用的模块（`platform/dynamodb-local.ts`、`identity/infrastructure/dev-admin-identity.ts`、代替照片存储桶的 `local-photo-bucket.ts`）只有 `local.ts` 能导入（测试也可以用 DynamoDB Local），生产代码不会加载。
+- 入口负责组装：选择适配器（DynamoDB 仓储、时钟、日志、AdminIdentity），通过 `createApp` 注入应用层。测试用同样的方式注入。
+- 记日志只用注入的 `Logger`，不直接用 `console`；不写入顾客资料（见"告警与日志"）。
+- 开发用的模块（`platform/dynamodb-local.ts`、`identity/infrastructure/dev-admin-identity.ts`、把邮件打印在终端里的 `ordering/infrastructure/console-mailer.ts`、代替照片存储桶的 `local-photo-bucket.ts`）只有 `local.ts` 能导入（测试也可以用 DynamoDB Local），生产代码不会加载。
 - 所有后台 API 都挂在 `app.ts` 里的同一个路由组下，由店主会话守卫（`identity/interface/owner-only.ts`）统一检查，见"后台登录"。
 
 ### 前端：Atomic Design（[ADR 0003](docs/adr/0003-frontend-atomic-design.md)）
@@ -191,7 +192,7 @@ Stripe 用 webhook 通知付款结果，API 校验签名后处理；顾客付款
 - **付款页过期**（`checkout.session.expired`）：订单过期，释放锁定的库存。顾客从付款页返回时已经取消的订单，收到这个通知时什么都不改。
 - **退款**（`charge.refunded`，部分退款和全额退款都会发送）：订单记录这笔付款到目前为止的已退款金额（Charge 的 `amount_refunded`），状态和库存不变。金额只增不减：重复投递或迟到的旧通知报的金额不比订单上的大，什么都不改（[ADR 0011](docs/adr/0011-refund-events.md)）。订单号来自 Charge 的 metadata；没有订单号的 Charge 和不存在的订单都忽略（返回 200）。订单上已有退款失败记录时，改为按下一条读取 Stripe 的退款列表。
 - **退款失败**（`refund.failed`，卡的退款可能先成功、后来才失败）：订单号来自退款的 metadata（网站自己做的退款），没有时读取这笔退款的 Charge。订单按 Stripe 当前的退款列表记录：已退款金额改为失败和取消以外的退款合计（会减少），每笔失败的退款按退款 ID 记一次（金额、原因、记录时间）；状态和库存不变。然后按店主通知语言给店主发退款失败通知（地址同新订单通知），发送失败时 503，Stripe 重投时补发。读取 Stripe 失败时 500，Stripe 也会重投（[ADR 0012](docs/adr/0012-order-cancellation-and-refund-failures.md)）。
-- **重复投递和不符合状态的通知：** Stripe 可能把同一个通知投递多次。订单和库存只按订单当前的状态变化一次：已付款的订单不会再次付款，也不会过期；已过期的订单不会再付款。店主已经发货的订单收到重投的付款通知时，状态和库存不变，照样补发没发出的下单确认和新订单通知。不符合订单状态的通知记录日志后忽略（返回 200）。其他类型的事件直接返回 200。
+- **重复投递和不符合状态的通知：** Stripe 可能把同一个通知投递多次。订单和库存只按订单当前的状态变化一次：已付款的订单不会再次付款，也不会过期；已过期的订单不会再付款。店主已经发货的订单收到重投的付款通知时，状态和库存不变，照样补发没发出的下单确认和新订单通知。不符合订单状态的通知记录日志后忽略（返回 200）；其中付了款但订单不存在或已过期的，会发告警邮件（见"告警与日志"）。其他类型的事件直接返回 200。
 - **邮件：** 下单确认发给顾客（用下单时的语言：日、中、英），新订单通知发给店主（用店铺设置的店主通知语言，默认日语；地址是部署设置的 `OWNER_NOTIFICATION_EMAIL`，不设置时不发）。都是 HTML 和纯文本两部分，内容有商品、规格、单价、数量、小计、运费、合计、其中消费税（floor(合计 × 10 / 110)）、收货地址；顾客的邮件附订单页链接，店主的通知附顾客的邮箱、电话和语言。订单上记录已经发出的邮件：某封发送失败时 API 返回 503，Stripe 再投递时只补发没发出的那封，已经发出的不会再发。
 - **感谢页：** 付款确认到达之前显示「確認中」，每 3 秒重新查询一次，最多 1 分钟；确认后显示「お支払い済み」和订单页的链接。
 - **订单页** `/orders/:orderNumber?token=…`（noindex）：邮件里的链接，令牌就是结账令牌。显示订单号、下单时间（日本时间）、状态（发货后还有快递公司和运单号）、各行和金额、其中消费税、收货地址。语言由 URL 决定，和下单时的语言无关。
@@ -345,11 +346,11 @@ cp packages/api/.env.example packages/api/.env
 | `STRIPE_WEBHOOK_SECRET` | 可选。本地开发时 `stripe listen` 显示的签名密钥（`whsec_…`，见"本地结账"） | 无 |
 | `OWNER_NOTIFICATION_EMAIL` | 新订单通知发到哪里。本地只打印在终端里；Lambda 由 CDK 按部署设置的同名变量设置，不设置时不发通知 | 本地为 `owner@localhost` |
 
-Lambda 另外需要 `PHOTO_BUCKET`（照片所在的存储桶）、`SITE_URL`、`COGNITO_DOMAIN_URL`、`COGNITO_USER_POOL_ID`、`COGNITO_CLIENT_ID`、`COGNITO_CLIENT_SECRET_ARN`、`SESSION_SECRET_ARN`、`STRIPE_SECRET_KEY_ARN`、`STRIPE_WEBHOOK_SECRET_ARN`，有自定义域名时还有 `MAIL_FROM`（发件人；没有时邮件只记录在日志里），都由 CDK 设置（`packages/infra/lib/shop-stack.ts`）。
+Lambda 另外需要 `PHOTO_BUCKET`（照片所在的存储桶）、`SITE_URL`、`COGNITO_DOMAIN_URL`、`COGNITO_USER_POOL_ID`、`COGNITO_CLIENT_ID`、`COGNITO_CLIENT_SECRET_ARN`、`SESSION_SECRET_ARN`、`STRIPE_SECRET_KEY_ARN`、`STRIPE_WEBHOOK_SECRET_ARN`，有自定义域名时还有 `MAIL_FROM`（发件人；没有时不发邮件，日志里只记录没有发送），都由 CDK 设置（`packages/infra/lib/shop-stack.ts`）。
 
 ## CI
 
-`.github/workflows/ci.yml`：每个 pull request 运行类型检查、lint、API 测试（DynamoDB Local 作为 service container）、前端测试、前端构建，以及 `cdk synth`（staging、production、带自定义域名的 production、部署权限栈）。
+`.github/workflows/ci.yml`：每个 pull request 运行类型检查、lint、API 测试（DynamoDB Local 作为 service container）、前端测试、前端构建，以及 `cdk synth`（staging、production、带自定义域名、告警和预算的 production、部署权限栈）。
 
 ## 部署（AWS）
 
@@ -388,7 +389,7 @@ CloudFront（一个域名）
     --secret-id yijewelry-staging/stripe-webhook-secret --secret-string 'whsec_…'
   ```
 
-- **邮件（SES）：** 有自定义域名时，每个阶段在 SES（东京）建一个域名身份：网站的域名本身（`staging.example.com`、`example.com`），发件人是 `Y&I Jewelry <noreply@网站域名>`，回复发到 `OWNER_NOTIFICATION_EMAIL`。CDK 在 Route 53 加上 Easy DKIM 的 3 条 CNAME 记录，以及 MAIL FROM 子域名 `mail.网站域名` 的 MX 和 SPF 记录，所以 DKIM 和 SPF 都和发件人的域名一致，DMARC 能通过。域名本身的 MX、SPF、DMARC 记录（邮箱用的）不归这个栈管理。Lambda 只能以这个身份发信。没有自定义域名时不发邮件，内容只记录在 Lambda 的日志里。
+- **邮件（SES）：** 有自定义域名时，每个阶段在 SES（东京）建一个域名身份：网站的域名本身（`staging.example.com`、`example.com`），发件人是 `Y&I Jewelry <noreply@网站域名>`，回复发到 `OWNER_NOTIFICATION_EMAIL`。CDK 在 Route 53 加上 Easy DKIM 的 3 条 CNAME 记录，以及 MAIL FROM 子域名 `mail.网站域名` 的 MX 和 SPF 记录，所以 DKIM 和 SPF 都和发件人的域名一致，DMARC 能通过。域名本身的 MX、SPF、DMARC 记录（邮箱用的）不归这个栈管理。Lambda 只能以这个身份发信。没有自定义域名时不发邮件，日志里只记录 `email_not_sent`，不含内容和收件人。
   - 新的 AWS 账号的 SES 在沙盒里：只能发给已验证的地址（包括身份域名下的地址），每天最多 200 封。正式上线前要申请生产访问（#4）。在那之前，发给顾客的邮件会失败，webhook 返回 503，Stripe 会重试。
 
 - **自定义域名（可选）：** 设置了 `DOMAIN_NAME`、`HOSTED_ZONE_ID`、`HOSTED_ZONE_NAME` 时，会在 us-east-1 多部署一个证书栈 `YiJewelryCertificate-<stage>`，并在 Route 53 加上 A / AAAA 别名记录。不设置时使用 CloudFront 的默认域名（`*.cloudfront.net`）。
@@ -426,6 +427,10 @@ CloudFront（一个域名）
      | `HOSTED_ZONE_NAME` | 可选。托管区的名称，如 `example.com` |
      | `REDIRECT_DOMAIN_NAMES` | 可选。永久跳转（301）到 `DOMAIN_NAME` 的其他域名，多个用逗号分隔，如 `www.example.com`。必须在同一个托管区里；证书和 Route 53 记录会自动加上，路径和查询字符串保持不变 |
      | `OWNER_NOTIFICATION_EMAIL` | 可选。新订单通知发到的邮箱，顾客回复邮件时也发到这里。不设置时不发新订单通知 |
+     | `ALERT_EMAIL` | 可选。告警和预算邮件发到的邮箱，可以和上面的相同。不设置时没有告警 |
+     | `MONTHLY_BUDGET_USD` | 可选。整个 AWS 账号的月度预算（美元，如 `30`），需要 `ALERT_EMAIL`。只在 `production` 设置，否则同一件事会收到两封邮件 |
+
+     设置 `ALERT_EMAIL` 并部署后，这个邮箱会收到 AWS 的确认邮件（每个阶段一封），**要点里面的链接，否则收不到告警**。预算邮件不需要确认。
 
      前三个域名变量要么都设置，要么都不设置；`REDIRECT_DOMAIN_NAMES` 需要它们都已设置。
    - **仓库级别的 Variable：** `DEPLOY_ENABLED` = `true`。在设置之前，部署 workflow 会直接跳过。
@@ -445,3 +450,57 @@ npm run deploy -w @yi/infra -- -c stage=staging   # 部署（证书栈也一起�
 ```
 
 使用自定义域名时，先设置 `DOMAIN_NAME`、`HOSTED_ZONE_ID`、`HOSTED_ZONE_NAME` 这三个环境变量。部署完成后，输出里的 `SiteUrl` 就是网站地址，`AdminUrl` 是后台地址。第一次部署某个阶段后，按"后台登录 → 创建店主账号"创建店主账号。
+
+## 告警与日志
+
+设计见 [ADR 0014](docs/adr/0014-structured-logs-and-alerts.md)。
+
+### 收到告警邮件时
+
+告警发到 `ALERT_EMAIL`，邮件的说明里写着阶段（staging 或 production）。持续异常时只在开始时发一封，恢复时不发。
+
+| 告警（名称里包含） | 含义 | 怎么处理 |
+| --- | --- | --- |
+| `FunctionErrors` | API 的 Lambda 函数超时、崩溃或无法启动，5 分钟内至少 1 次 | 先打开网站的 `/api/health`。打不开时多半是无法启动：看日志里的错误，常见原因是机密读不到或刚部署的版本有问题，后者重新部署上一个版本。能打开时是个别请求超时，查 DynamoDB 和 Stripe 当时是否有故障 |
+| `ServerErrors` | 15 分钟内 API 有至少 3 次、并且占 5% 以上的请求返回 5xx | 用下面的查询看 `ERROR` 日志：`request_failed` 是程序错误；`payment_page_failed` 是 Stripe 不可用或密钥不对；`health_check_failed` 是连不上 DynamoDB |
+| `PaymentEventFailures` | Stripe 的付款通知处理失败，5 分钟内至少 1 次，可能有付款没有入账 | 查 `payment_event_failed` 日志，按 `reason` 处理，见下表 |
+
+| `reason` | 含义 | 怎么处理 |
+| --- | --- | --- |
+| `invalid_signature` | 签名不对 | 核对机密 `yijewelry-<stage>/stripe-webhook-secret` 和 Stripe 后台该端点的签名密钥。改正后让 Lambda 换成新实例，再在 Stripe 后台重新发送失败的通知。如果 Stripe 后台没有失败的通知，就是别人伪造的请求，不用处理 |
+| `email_failed` | 邮件发送失败，付款已经入账 | 看同一请求的 `order_email_failed`。Stripe 会重投，恢复后自动补发。SES 还在沙盒里时，发给顾客的邮件都会失败（#4） |
+| `exception` | 处理时出错 | 看 `error`。Stripe 会重投，偶发的错误会自己恢复；一直失败时修复后在 Stripe 后台重新发送 |
+| `payment_not_applied` | 顾客付了款，但订单不存在或已过期。Stripe 不会重投 | 在 Stripe 后台按 `orderId` 找到这笔付款，联系顾客后退款，或重新安排订单 |
+
+**预算邮件**：整个 AWS 账号本月的费用达到预算的 80%、100%，或预计会超过 100%。在 AWS 控制台的 Cost Explorer 按服务查看费用增长在哪里；是正常增长时，调高 `MONTHLY_BUDGET_USD` 后重新部署。
+
+部署后可以手动触发一次告警，确认邮件能收到（告警名称在 CloudWatch 控制台查看）：
+
+```sh
+aws cloudwatch set-alarm-state --region ap-northeast-1 \
+  --alarm-name '<告警名称>' --state-value ALARM --state-reason test
+```
+
+### 查日志
+
+在 CloudWatch 控制台（东京）的 Logs Insights 选择名称里包含 `YiJewelry-<stage>-ApiLogs` 的日志组。production 的日志保留 3 个月，staging 保留 1 个月。
+
+一个订单从下单开始发生的一切：
+
+```text
+fields @timestamp, level, message.event, @message
+| filter message.orderId = "20261226120000-7KQ3"
+| sort @timestamp asc
+```
+
+所有错误：
+
+```text
+fields @timestamp, message.event, message.reason, message.orderId, message.error.message
+| filter level = "ERROR"
+| sort @timestamp desc
+```
+
+- 正常的步骤是 `INFO`：`order_placed`、`order_paid`、`order_expired`、`order_shipped`、`order_cancellation_started`、`order_cancelled`、`order_refund_recorded`、`order_refund_failed`、`order_refund_failures_resolved`、`order_email_sent`。
+- 日志里没有顾客的姓名、地址、电话、邮箱和结账令牌；要看顾客资料，用订单号到后台查。
+- 没有自定义域名的部署不发邮件：`order_email_sent` 之前会有一条 `email_not_sent`。

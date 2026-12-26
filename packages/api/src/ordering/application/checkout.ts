@@ -1,6 +1,7 @@
 import type { ReleaseStock, ReserveStock, UnavailableVariant } from '../../catalog/application/stock-reservations';
 import type { Clock } from '../../shared-kernel/clock';
 import type { Locale } from '../../shared-kernel/locale';
+import type { Logger } from '../../shared-kernel/logger';
 import { textIn } from '../../shared-kernel/localized-text';
 import { isSameToken, randomToken } from '../../shared-kernel/random-token';
 import type { StartUnitOfWork } from '../../shared-kernel/unit-of-work';
@@ -45,6 +46,7 @@ type Deps = {
   releaseStock: ReleaseStock;
   shippingRates: GetShippingRates;
   clock: Clock;
+  logger: Logger;
 };
 
 /** A cart line checkout refused, as the customer sees it: texts in the requested locale. */
@@ -120,13 +122,14 @@ export function startCheckout(deps: Deps): StartCheckout {
       });
       deps.orders.addIn(unit, order);
       if ((await unit.commit()) === 'conflict') continue;
+      deps.logger.info('order_placed', { orderId: order.id, totalYen: order.total.yen });
 
       let session: CheckoutSession;
       try {
         session = await createPaymentPage(deps, order, now);
       } catch (error) {
-        console.error('Creating the payment page failed', { orderId: order.id, error });
-        await endCheckout(deps, order);
+        deps.logger.error('payment_page_failed', { orderId: order.id, error });
+        await endCheckout(deps, order, 'payment_page_failed');
         return { outcome: 'payment_unavailable' };
       }
       const stored = await deps.orders.update({ ...order, checkoutSessionId: session.id });
@@ -141,11 +144,12 @@ export function startCheckout(deps: Deps): StartCheckout {
  * Ends a checkout that will not be paid: the order expires and its stock is
  * released, together. Nothing happens to an order no longer pending payment.
  * Reads the order again and retries when something changed it, or the
- * products, meanwhile.
+ * products, meanwhile. `why` is for the log.
  */
 export async function endCheckout(
-  deps: Pick<Deps, 'orders' | 'startUnitOfWork' | 'releaseStock'>,
+  deps: Pick<Deps, 'orders' | 'startUnitOfWork' | 'releaseStock' | 'logger'>,
   order: Order,
+  why: 'payment_page_failed' | 'customer_cancelled' | 'payment_page_expired',
 ): Promise<void> {
   let current: Order | undefined = order;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -154,7 +158,10 @@ export async function endCheckout(
     const unit = deps.startUnitOfWork();
     await deps.releaseStock({ unit, quantities: expired.lines });
     deps.orders.updateIn(unit, expired);
-    if ((await unit.commit()) === 'committed') return;
+    if ((await unit.commit()) === 'committed') {
+      deps.logger.info('order_expired', { orderId: order.id, why });
+      return;
+    }
     current = await deps.orders.byId(order.id);
   }
   throw new Error(`Could not release the stock of order ${order.id}`);
@@ -249,11 +256,11 @@ export function cancelCheckout(deps: Deps): CancelCheckout {
     try {
       session = await deps.payments.expireCheckoutSession(order.checkoutSessionId);
     } catch (error) {
-      console.error('Ending the checkout session failed', { orderId: order.id, error });
+      deps.logger.error('checkout_session_not_ended', { orderId: order.id, error });
       return 'payment_unavailable';
     }
     if (session === 'completed') return 'paid';
-    await endCheckout(deps, order);
+    await endCheckout(deps, order, 'customer_cancelled');
     return 'ended';
   };
 }

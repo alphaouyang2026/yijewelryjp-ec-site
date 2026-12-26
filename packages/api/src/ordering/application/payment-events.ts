@@ -1,5 +1,6 @@
 import type { ReleaseStock, SellReservedStock } from '../../catalog/application/stock-reservations';
 import type { Clock } from '../../shared-kernel/clock';
+import type { Logger } from '../../shared-kernel/logger';
 import type { StartUnitOfWork } from '../../shared-kernel/unit-of-work';
 import type { GetOwnerNotifications } from '../../store/application/get-owner-notifications';
 import type { Email, Mailer } from '../domain/mailer';
@@ -16,7 +17,7 @@ import type { OrderPageUrls } from '../domain/order-page-urls';
 import type { PaymentEvent, Payments } from '../domain/payments';
 import { endCheckout } from './checkout';
 import { newOrderNoticeEmail, orderConfirmationEmail, refundFailureNoticeEmail } from './order-emails';
-import { withSentEmail } from './sent-emails';
+import { sendOrderEmail, withSentEmail } from './sent-emails';
 
 /**
  * How many times an event is applied again, the order read anew, when
@@ -41,6 +42,7 @@ type Deps = {
   mailer: Mailer;
   orderPageUrls: OrderPageUrls;
   clock: Clock;
+  logger: Logger;
 };
 
 export type PaymentEventHandling =
@@ -60,24 +62,61 @@ export type HandlePaymentEvent = (delivery: { payload: string; headers: Headers 
  * than once, and in any order; each changes the order (and its stock) at
  * most once, and each email goes once, as the order records.
  * An event that does not fit the order's status is logged and ignored.
+ * Every failure that may concern a payment is logged as `payment_event_failed`,
+ * which the owner is alerted of (packages/infra/lib/alerts.ts counts it).
  */
 export function handlePaymentEvent(deps: Deps): HandlePaymentEvent {
   return async ({ payload, headers }) => {
-    const event = await deps.payments.verifyEvent(payload, headers);
-    if (event === 'invalid') return 'invalid';
-    switch (event.type) {
-      case 'checkout_completed':
-        return checkoutPaid(deps, event);
-      case 'checkout_expired':
-        return checkoutExpired(deps, event);
-      case 'payment_refunded':
-        return paymentRefunded(deps, event);
-      case 'refund_failed':
-        return refundsChanged(deps, event);
-      case 'other':
-        return 'done';
+    let event: PaymentEvent | undefined;
+    try {
+      const verified = await deps.payments.verifyEvent(payload, headers);
+      // Anyone may send requests to a public URL: without a signature, it is no failure.
+      if (verified === 'unsigned') return 'invalid';
+      if (verified === 'invalid') {
+        // Most likely the signing secret is wrong, and then no payment is ever recorded.
+        paymentEventFailed(deps, 'invalid_signature');
+        return 'invalid';
+      }
+      event = verified;
+      const handling = await applied(deps, event);
+      if (handling === 'try_again') paymentEventFailed(deps, 'email_failed', event);
+      return handling;
+    } catch (error) {
+      paymentEventFailed(deps, 'exception', event, error);
+      throw error;
     }
   };
+}
+
+function applied(deps: Deps, event: PaymentEvent): Promise<PaymentEventHandling> | PaymentEventHandling {
+  switch (event.type) {
+    case 'checkout_completed':
+      return checkoutPaid(deps, event);
+    case 'checkout_expired':
+      return checkoutExpired(deps, event);
+    case 'payment_refunded':
+      return paymentRefunded(deps, event);
+    case 'refund_failed':
+      return refundsChanged(deps, event);
+    case 'other':
+      return 'done';
+  }
+}
+
+/** Logs a failure the owner is alerted of; `event` once the request is known to deliver one. */
+function paymentEventFailed(
+  { logger }: Deps,
+  reason: 'exception' | 'email_failed' | 'invalid_signature' | 'payment_not_applied',
+  event?: PaymentEvent,
+  error?: unknown,
+) {
+  logger.error('payment_event_failed', {
+    reason,
+    orderId: event && 'orderId' in event ? event.orderId : undefined,
+    paymentEventId: event?.id,
+    type: event?.type,
+    error,
+  });
 }
 
 /**
@@ -92,10 +131,14 @@ async function checkoutPaid(
 ): Promise<PaymentEventHandling> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const order = await deps.orders.byId(event.orderId);
-    if (!order) return ignored(event, 'no such order');
-    if (order.status === 'paid' || order.status === 'shipped') return sendPaidOrderEmails(deps, order);
+    // The customer paid, for no order: Stripe will not deliver it again, so the owner must be told.
     // An expired order's payment page cannot be paid (it expires first), so a payment for one is a surprise.
-    if (order.status !== 'pending_payment') return ignored(event, `the order is ${order.status}`);
+    if (!order || order.status === 'expired') {
+      paymentEventFailed(deps, 'payment_not_applied', event);
+      return 'done';
+    }
+    if (order.status === 'paid' || order.status === 'shipped') return sendPaidOrderEmails(deps, order);
+    if (order.status !== 'pending_payment') return ignored(deps, event, `the order is ${order.status}`);
 
     const paid = payOrder(order, { customer: event.customer, paidAt: deps.clock.now() });
     if (!paid) return 'done';
@@ -103,6 +146,7 @@ async function checkoutPaid(
     await deps.sellReservedStock({ unit, quantities: paid.lines });
     deps.orders.updateIn(unit, paid);
     if ((await unit.commit()) === 'committed') {
+      deps.logger.info('order_paid', { orderId: paid.id, paymentEventId: event.id });
       return sendPaidOrderEmails(deps, { ...paid, version: paid.version + 1 });
     }
   }
@@ -118,10 +162,10 @@ async function checkoutExpired(
   event: Extract<PaymentEvent, { type: 'checkout_expired' }>,
 ): Promise<PaymentEventHandling> {
   const order = await deps.orders.byId(event.orderId);
-  if (!order) return ignored(event, 'no such order');
+  if (!order) return ignored(deps, event, 'no such order');
   if (order.status === 'expired') return 'done';
-  if (order.status !== 'pending_payment') return ignored(event, `the order is ${order.status}`);
-  await endCheckout(deps, order);
+  if (order.status !== 'pending_payment') return ignored(deps, event, `the order is ${order.status}`);
+  await endCheckout(deps, order, 'payment_page_expired');
   return 'done';
 }
 
@@ -139,11 +183,14 @@ async function paymentRefunded(
 ): Promise<PaymentEventHandling> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const order = await deps.orders.byId(event.orderId);
-    if (!order) return ignored(event, 'no such order');
+    if (!order) return ignored(deps, event, 'no such order');
     if (order.refundFailures.length > 0) return refundsChanged(deps, event);
     const refunded = recordRefund(order, event.refunded);
     if (!refunded) return 'done';
-    if ((await deps.orders.update(refunded)) !== 'stale') return 'done';
+    if ((await deps.orders.update(refunded)) !== 'stale') {
+      refundRecorded(deps, refunded);
+      return 'done';
+    }
   }
   throw new Error(`Could not record the refund of order ${event.orderId}`);
 }
@@ -165,14 +212,24 @@ async function refundsChanged(
 ): Promise<PaymentEventHandling> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const order = await deps.orders.byId(event.orderId);
-    if (!order) return ignored(event, 'no such order');
-    if (!order.checkoutSessionId) return ignored(event, 'the order has no payment');
+    if (!order) return ignored(deps, event, 'no such order');
+    if (!order.checkoutSessionId) return ignored(deps, event, 'the order has no payment');
     const state = await deps.payments.refundState({ checkoutSessionId: order.checkoutSessionId });
     const updated = recordRefundState(order, state, deps.clock.now());
     const stored = updated ? await deps.orders.update(updated) : order;
-    if (stored !== 'stale') return sendRefundFailureNotices(deps, stored);
+    if (stored === 'stale') continue;
+    if (stored.refunded.yen !== order.refunded.yen) refundRecorded(deps, stored);
+    // Recorded failures are only ever added after those the order had.
+    for (const { refundId, amount, reason } of stored.refundFailures.slice(order.refundFailures.length)) {
+      deps.logger.info('order_refund_failed', { orderId: order.id, refundId, amountYen: amount.yen, reason });
+    }
+    return sendRefundFailureNotices(deps, stored);
   }
   throw new Error(`Could not record the refunds of order ${event.orderId}`);
+}
+
+function refundRecorded({ logger }: Deps, order: Order) {
+  logger.info('order_refund_recorded', { orderId: order.id, refundedYen: order.refunded.yen });
 }
 
 /**
@@ -186,17 +243,9 @@ async function sendRefundFailureNotices(deps: Deps, order: Order): Promise<Payme
   for (const failure of order.refundFailures) {
     if (failure.ownerNotified || failure.resolvedAt) continue;
     if (owner.email) {
-      try {
-        await deps.mailer.send(refundFailureNoticeEmail(current, failure, { to: owner.email, locale: owner.locale }));
-      } catch (error) {
-        console.error('Sending an email about an order failed', {
-          orderId: order.id,
-          email: 'refund_failure_notice',
-          refundId: failure.refundId,
-          error,
-        });
-        return 'try_again';
-      }
+      const email = refundFailureNoticeEmail(current, failure, { to: owner.email, locale: owner.locale });
+      const about = { orderId: order.id, kind: 'refund_failure_notice', refundId: failure.refundId } as const;
+      if (!(await sendOrderEmail(deps, email, about))) return 'try_again';
     }
     current = await notified(deps, current, failure.refundId);
   }
@@ -219,9 +268,9 @@ async function notified(deps: Deps, order: Order, refundId: string): Promise<Ord
 }
 
 /** Logs that `event` does not fit its order, which it leaves as it is. */
-function ignored(event: Extract<PaymentEvent, { orderId: string }>, why: string): 'done' {
-  console.warn('Ignored a payment event that does not fit its order', {
-    eventId: event.id,
+function ignored({ logger }: Deps, event: Extract<PaymentEvent, { orderId: string }>, why: string): 'done' {
+  logger.warn('payment_event_ignored', {
+    paymentEventId: event.id,
     type: event.type,
     orderId: event.orderId,
     why,
@@ -238,14 +287,7 @@ async function sendPaidOrderEmails(deps: Deps, paid: Order): Promise<PaymentEven
   for (const kind of PAID_ORDER_EMAILS) {
     if (order.sentEmails.includes(kind)) continue;
     const email = await emailOf(deps, kind, order);
-    if (email) {
-      try {
-        await deps.mailer.send(email);
-      } catch (error) {
-        console.error('Sending an email about an order failed', { orderId: order.id, email: kind, error });
-        return 'try_again';
-      }
-    }
+    if (email && !(await sendOrderEmail(deps, email, { orderId: order.id, kind }))) return 'try_again';
     order = await withSentEmail(deps, order, kind);
   }
   return 'done';

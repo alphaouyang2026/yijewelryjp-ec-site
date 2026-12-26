@@ -58,7 +58,7 @@ jobs:
           npm run synth -w @yi/infra -- -c stage=staging
           npm run synth -w @yi/infra -- -c stage=production
 
-      - name: CDK synth with a custom domain
+      - name: CDK synth with a custom domain, alerts and a budget
         env:
           CDK_DEFAULT_ACCOUNT: '123456789012'
           DOMAIN_NAME: shop.example.com
@@ -66,6 +66,8 @@ jobs:
           HOSTED_ZONE_NAME: example.com
           REDIRECT_DOMAIN_NAMES: www.shop.example.com
           OWNER_NOTIFICATION_EMAIL: orders@example.com
+          ALERT_EMAIL: alerts@example.com
+          MONTHLY_BUDGET_USD: '30'
         run: npm run synth -w @yi/infra -- -c stage=production
 
       - name: CDK synth of the deploy access stack

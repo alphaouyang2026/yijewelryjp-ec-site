@@ -28,7 +28,7 @@ export function devPayments(): Payments {
       return { refunded: yen(0), failed: [] };
     },
     async verifyEvent() {
-      return 'invalid';
+      return 'unsigned';
     },
   };
 }

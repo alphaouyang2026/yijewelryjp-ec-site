@@ -33,10 +33,10 @@ const COMPOSITION_ROOT = forbid(
   'Only the entry points assemble the API; layers never import the composition root.',
 );
 // DynamoDB Local, the dev identity (signs anyone in as an owner, without
-// Cognito), the dev payments (no payment service) and the photo bucket's
-// stand-in exist for local development, and DynamoDB Local for tests too.
+// Cognito), the dev payments (no payment service), the console mailer (prints
+// the customer's details) and the photo bucket's stand-in exist for local development, and DynamoDB Local for tests too.
 const LOCAL_ONLY = forbid(
-  '(^|/)(dynamodb-local|dev-admin-identity|dev-payments|local-photo-bucket)$',
+  '(^|/)(dynamodb-local|dev-admin-identity|dev-payments|console-mailer|local-photo-bucket)$',
   'For local development (and tests) only: only src/local.ts loads it, production code never does.',
 );
 const HTTP_OUTSIDE_INTERFACE = forbid(
@@ -97,6 +97,16 @@ const apiLayerConfigs = API_MODULES.flatMap((module) =>
 );
 
 const apiSharedConfigs = [
+  {
+    // Everything is logged through the injected Logger, which leaves the customers' details out.
+    files: ['packages/api/src/**/*.ts'],
+    ignores: [
+      'packages/api/src/local.ts',
+      'packages/api/src/platform/console-logger.ts',
+      'packages/api/src/ordering/infrastructure/console-mailer.ts',
+    ],
+    rules: { 'no-console': 'error' },
+  },
   {
     // The composition root and the Lambda entry point; local.ts may use the local-only modules.
     files: ['packages/api/src/*.ts'],

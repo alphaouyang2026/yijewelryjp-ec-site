@@ -50,7 +50,7 @@ type LogFields = { orderId?: string; error?: unknown; [field: string]: unknown }
 
 - 字段只放 ID、状态、金额和种类。不记录订单对象、顾客对象、请求体，也不记录查询字符串（里面有结账令牌）。
 - `error` 只取 `name`、`message`、`stack`、`code`、`type`、`statusCode`、`requestId` 和 `cause`，丢弃其他属性。
-- `message` 和 `stack` 里的邮箱换成 `[email]`。SES 沙盒的拒绝信息就带着收件人地址。
+- `message`、`stack` 和其他文字字段里的邮箱换成 `[email]`。SES 沙盒的拒绝信息就带着收件人地址。
 - Lambda 没有发件域名时，改用只记录 `email_not_sent`（不含内容和收件人）的邮件适配器。`consoleMailer` 只供本地使用。
 
 ### 记录哪些事件
@@ -58,10 +58,10 @@ type LogFields = { orderId?: string; error?: unknown; [field: string]: unknown }
 | 级别 | 事件 |
 | --- | --- |
 | info | `order_placed`、`order_paid`、`order_expired`、`order_shipped`、`order_cancellation_started`、`order_cancelled`、`order_refund_recorded`、`order_refund_failed`、`order_refund_failures_resolved`、`order_email_sent`（带邮件种类） |
-| warn | 现有的各条警告，改成事件名（退款结果未知、忽略的付款事件、店主登录失败等） |
+| warn | 现有的各条警告，改成事件名（退款结果未知、忽略的付款事件、店主登录失败等），加上 `order_refund_refused`（Stripe 拒绝退款，取消中止）和 `email_not_sent` |
 | error | 现有的各条错误，加上 `payment_event_failed` 和 `request_failed` |
 
-- 状态变化在事务提交成功后才记录。
+- 状态变化在事务提交成功后才记录。`order_expired` 带原因（付款页创建失败、顾客取消、付款页过期）。
 - `request_failed` 由 `app.onError` 记录，代替 Hono 默认的输出：请求方法、路径（不含查询字符串）和错误；路径里有订单号时带上 `orderId`。响应仍是 500。
 
 README 给出 Logs Insights 查询：

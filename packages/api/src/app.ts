@@ -41,6 +41,7 @@ import { sessionCookie } from './identity/interface/session-cookie';
 import { signInCookie } from './identity/interface/sign-in-cookie';
 import { signInRoutes } from './identity/interface/sign-in-routes';
 import { noStoreUnlessAllowed } from './interface/cache-control';
+import { requestFailure } from './interface/request-failure';
 import type { SignedCookies } from './interface/signed-cookies';
 import { checkHealth } from './operations/application/check-health';
 import type { DatabaseProbe } from './operations/domain/database-probe';
@@ -68,6 +69,7 @@ import { checkoutRoutes } from './ordering/interface/checkout-routes';
 import { orderRoutes } from './ordering/interface/order-routes';
 import { paymentEventRoutes } from './ordering/interface/payment-event-routes';
 import type { Clock } from './shared-kernel/clock';
+import type { Logger } from './shared-kernel/logger';
 import type { StartUnitOfWork } from './shared-kernel/unit-of-work';
 import { getOwnerNotifications } from './store/application/get-owner-notifications';
 import { getPolicyPage } from './store/application/get-policy-page';
@@ -95,6 +97,8 @@ export type AppDeps = {
   photoStorage: PhotoStorage;
   databaseProbe: DatabaseProbe;
   clock: Clock;
+  /** Structured, and without the customers' details. Production: the console, which Lambda sends to CloudWatch. */
+  logger: Logger;
   adminIdentity: AdminIdentity;
   /** Signs the API's cookies, each with its own key. Production derives the keys from a secret in Secrets Manager. */
   signedCookies: SignedCookies;
@@ -178,6 +182,7 @@ export function createApp(deps: AppDeps) {
 
   return new Hono()
     .basePath('/api')
+    .onError(requestFailure(deps.logger))
     .use(noStoreUnlessAllowed)
     .route('/health', healthRoutes(checkHealth(deps)))
     .route('/home', homeRoutes(getHomeData(deps)))
@@ -225,6 +230,7 @@ export function createApp(deps: AppDeps) {
         finishSignIn: finishSignIn(deps),
         signInCookie: cookies.signIn,
         sessionCookie: cookies.session,
+        logger: deps.logger,
       }),
     )
     .route('/admin', admin);

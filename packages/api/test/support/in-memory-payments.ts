@@ -217,7 +217,9 @@ export function createInMemoryPayments(): InMemoryPayments {
       return { body, headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: signature(body) } };
     },
     async verifyEvent(payload, headers) {
-      const sent = Buffer.from(headers.get(SIGNATURE_HEADER) ?? '');
+      const signed = headers.get(SIGNATURE_HEADER);
+      if (!signed) return 'unsigned';
+      const sent = Buffer.from(signed);
       const expected = Buffer.from(signature(payload));
       if (sent.length !== expected.length || !timingSafeEqual(sent, expected)) return 'invalid';
       return JSON.parse(payload) as PaymentEvent;

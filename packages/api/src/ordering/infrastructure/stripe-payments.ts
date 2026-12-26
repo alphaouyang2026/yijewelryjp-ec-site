@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import type { Locale } from '../../shared-kernel/locale';
+import type { Logger } from '../../shared-kernel/logger';
 import { yen, type Money } from '../../shared-kernel/money';
 import { REFUND_FAILURE_REASONS, type Customer, type RefundFailureReason } from '../domain/order';
 import type { CheckoutSessionRequest, PaymentEvent, Payments, RefundInFull } from '../domain/payments';
@@ -26,7 +27,17 @@ const SHIPPING_NAMES: Record<Locale, { fee: string; free: string }> = {
  * secret, `webhookSecret`. Requests go out through `httpClient` if given
  * (tests stand in for Stripe's API with it), else Node's own.
  */
-export function stripePayments(secretKey: string, webhookSecret: string, httpClient?: Stripe.HttpClient): Payments {
+export function stripePayments({
+  secretKey,
+  webhookSecret,
+  logger,
+  httpClient,
+}: {
+  secretKey: string;
+  webhookSecret: string;
+  logger: Logger;
+  httpClient?: Stripe.HttpClient;
+}): Payments {
   const stripe = new Stripe(secretKey, httpClient ? { httpClient } : undefined);
 
   return {
@@ -73,7 +84,7 @@ export function stripePayments(secretKey: string, webhookSecret: string, httpCli
           // Refused, the request made nothing; but another may have refunded meanwhile.
           if (isRefusal(error)) return refundInFullOf(await refundsOf(stripe, paymentIntent), total) ?? 'refused';
           // The answer was lost, or Stripe failed: the refund may or may not exist; the next attempt reads it.
-          console.warn('A refund may or may not have been made', { orderId, error });
+          logger.warn('refund_outcome_unknown', { orderId, error });
           return 'processing';
         }
         // A refund was made, so it is never refused. The refunds are read
@@ -85,7 +96,7 @@ export function stripePayments(secretKey: string, webhookSecret: string, httpCli
       } catch (error) {
         // Stripe could not be asked how the refunds stand: the next attempt reads them.
         if (!isUnavailable(error)) throw error;
-        console.warn('Could not read the refunds of an order', { orderId, error });
+        logger.warn('refunds_unreadable', { orderId, error });
         return 'processing';
       }
     },
@@ -102,7 +113,8 @@ export function stripePayments(secretKey: string, webhookSecret: string, httpCli
 
     async verifyEvent(payload, headers) {
       const signature = headers.get('stripe-signature');
-      if (!signature || !webhookSecret) return 'invalid';
+      if (!signature) return 'unsigned';
+      if (!webhookSecret) return 'invalid';
       let event: Stripe.Event;
       try {
         event = await stripe.webhooks.constructEventAsync(payload, signature, webhookSecret);
@@ -110,7 +122,7 @@ export function stripePayments(secretKey: string, webhookSecret: string, httpCli
         return 'invalid';
       }
       if (event.type === 'refund.failed') return refundFailedEvent(stripe, event);
-      return paymentEventOf(event);
+      return paymentEventOf(event, logger);
     },
   };
 }
@@ -191,14 +203,14 @@ async function refundFailedEvent(stripe: Stripe, event: Stripe.RefundFailedEvent
 }
 
 /** What a Stripe event reports, as a payment event: the checkout sessions' completions and expiries, and refunds. */
-function paymentEventOf(event: Stripe.Event): PaymentEvent {
+function paymentEventOf(event: Stripe.Event, logger: Logger): PaymentEvent {
   switch (event.type) {
     case 'checkout.session.completed': {
       const session = event.data.object;
       const orderId = session.metadata?.orderId;
       // Cards (and the wallets, Apple Pay and Google Pay) are paid when the session completes.
       if (!orderId || session.payment_status !== 'paid') {
-        console.warn('A completed checkout session is not a paid order', { eventId: event.id, sessionId: session.id });
+        logger.warn('checkout_session_not_a_paid_order', { paymentEventId: event.id, sessionId: session.id });
         return { type: 'other', id: event.id };
       }
       return {

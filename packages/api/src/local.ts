@@ -3,7 +3,7 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
-import { logger } from 'hono/logger';
+import { logger as requestLogger } from 'hono/logger';
 import { createApp } from './app';
 import { s3PhotoStorage } from './catalog/infrastructure/s3-photo-storage';
 import { dynamoDbAdapters } from './dynamodb-adapters';
@@ -15,6 +15,7 @@ import { orderPageUrls } from './ordering/infrastructure/order-page-urls';
 import { devPayments } from './ordering/infrastructure/dev-payments';
 import { stripePayments } from './ordering/infrastructure/stripe-payments';
 import { LOCAL_PHOTO_BUCKET, LOCAL_PHOTO_CREDENTIALS, localPhotoBucket } from './local-photo-bucket';
+import { consoleLogger } from './platform/console-logger';
 import type { Database } from './platform/dynamodb';
 import { createTable, localDynamoClient, waitForDynamoDbLocal } from './platform/dynamodb-local';
 import { systemClock } from './shared-kernel/clock';
@@ -44,12 +45,15 @@ const photoClient = new S3Client({
   forcePathStyle: true,
 });
 
-const app = new Hono().use(logger()).route('/', localPhotoBucket()).route(
+const logger = consoleLogger();
+
+const app = new Hono().use(requestLogger()).route('/', localPhotoBucket()).route(
   '/',
   createApp({
     ...dynamoDbAdapters(db),
     photoStorage: s3PhotoStorage({ client: photoClient, bucket: LOCAL_PHOTO_BUCKET }),
     clock: systemClock,
+    logger,
     // Relative URLs: the browser stays on the Vite dev server, which proxies /api here.
     adminIdentity: devAdminIdentity({ owner: devOwner, returnUrls: adminReturnUrls('') }),
     signedCookies: signedCookies(process.env.SESSION_SECRET ?? 'local-development-session-secret'),
@@ -57,7 +61,11 @@ const app = new Hono().use(logger()).route('/', localPhotoBucket()).route(
     // Stripe's test mode with a test key, and the Stripe CLI's signing secret for the events it
     // forwards; otherwise checkout goes straight to the thank-you page (README "本地结账").
     payments: process.env.STRIPE_SECRET_KEY
-      ? stripePayments(process.env.STRIPE_SECRET_KEY, process.env.STRIPE_WEBHOOK_SECRET ?? '')
+      ? stripePayments({
+          secretKey: process.env.STRIPE_SECRET_KEY,
+          webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
+          logger,
+        })
       : devPayments(),
     orderPageUrls: orderPageUrls(siteUrl),
     // Emails are printed to this console, not sent.

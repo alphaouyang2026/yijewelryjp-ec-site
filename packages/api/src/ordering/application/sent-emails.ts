@@ -1,7 +1,30 @@
+import type { Logger } from '../../shared-kernel/logger';
+import type { Email, Mailer } from '../domain/mailer';
 import type { Order, OrderEmail, OrderRepository } from '../domain/order';
 
 /** How many times recording an email is tried, read anew after each conflict. */
 const ATTEMPTS = 3;
+
+/**
+ * Sends `email`, the email `kind` about the order `orderId` (and its failed
+ * refund `refundId`, for a notice of one), and logs it. False if the mail
+ * service failed (logged too).
+ */
+export async function sendOrderEmail(
+  { mailer, logger }: { mailer: Mailer; logger: Logger },
+  email: Email,
+  about: { orderId: string; kind: OrderEmail | 'refund_failure_notice'; refundId?: string },
+): Promise<boolean> {
+  const { kind, ...ids } = about;
+  try {
+    await mailer.send(email);
+  } catch (error) {
+    logger.error('order_email_failed', { ...ids, email: kind, error });
+    return false;
+  }
+  logger.info('order_email_sent', { ...ids, email: kind });
+  return true;
+}
 
 /**
  * `order` once it records the email `kind` as sent, read anew on a conflict
@@ -9,7 +32,7 @@ const ATTEMPTS = 3;
  * cannot be recorded, the email may go again later (logged).
  */
 export async function withSentEmail(
-  deps: { orders: OrderRepository },
+  deps: { orders: OrderRepository; logger: Logger },
   order: Order,
   kind: OrderEmail,
 ): Promise<Order> {
@@ -22,6 +45,6 @@ export async function withSentEmail(
     if (latest.sentEmails.includes(kind)) return latest;
     current = latest;
   }
-  console.error('Could not record an email sent about an order', { orderId: order.id, email: kind });
+  deps.logger.error('order_email_not_recorded', { orderId: order.id, email: kind });
   return current;
 }
