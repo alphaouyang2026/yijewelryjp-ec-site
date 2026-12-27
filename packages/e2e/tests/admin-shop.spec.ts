@@ -70,6 +70,8 @@ test('two owners edit a product at once: the second is told, and overwrites noth
   const second = await newPage();
   await owner.page.goto('/admin/products/ring/edit');
   await second.goto('/admin/products/ring/edit');
+  // Both have the product as it is now: the page asks for it only once its files have loaded.
+  await expect(second.getByLabel('在庫数')).toHaveValue('5');
 
   await owner.page.getByLabel('在庫数').fill('9');
   await owner.page.getByRole('button', { name: '保存する' }).click();
