@@ -11,6 +11,7 @@ npm workspaces 的 monorepo：
 | `@yi/api` | `packages/api` | Hono JSON API。本地用 Node.js 运行，部署时作为 Lambda 处理 API Gateway HTTP API 的请求（`src/lambda.ts`）。 |
 | `@yi/web` | `packages/web` | React 单页应用（Vite、React Router）。通过 Hono RPC 客户端调用 API，只从 `@yi/api` 导入类型。 |
 | `@yi/infra` | `packages/infra` | AWS CDK（TypeScript）：DynamoDB、S3、Lambda、API Gateway HTTP API、CloudFront、店主登录用的 Cognito 用户池和 Secrets Manager，以及部署用的 GitHub OIDC 角色。见下面的"部署（AWS）"。 |
+| `@yi/e2e` | `packages/e2e` | 端到端测试（Playwright），见"端到端测试"。 |
 
 ### API：DDD 分层（[ADR 0002](docs/adr/0002-backend-ddd-layers.md)）
 
@@ -117,14 +118,50 @@ npm test           # API 测试 + 前端测试
 npm run db:stop    # 停止并删除容器
 ```
 
-也可以分开运行：`npm run test:api`、`npm run test:web`。前端测试不需要 DynamoDB Local。
+也可以分开运行：`npm run test:api`、`npm run test:web`。前端测试不需要 DynamoDB Local。端到端测试不在 `npm test` 里，另外运行，见"端到端测试"。
 
-### 两层测试
+### 三层测试
 
 - **API（`packages/api/test`）：** 像入口一样组装 API，只是换成测试适配器，在进程内通过 Hono 的 request 接口发请求。`useTestApi()` 提供会保存 cookie 的客户端（`api.client()`，类型来自 API 路由）、可以控制的时钟（`api.clock`）、内存版的身份提供方（`api.identity`）和让客户端以店主身份登录的 `api.signIn(client)`、返回已登录店主的客户端和带 CSRF 令牌的请求头的 `api.owner()`、列出全部路由的 `api.routes`（逐一检查后台路由的测试用它），以及直接写入后台做不出来的数据（结账锁定的库存、过去的上架时间等）的 `api.seed`（结果仍然只通过 API 检查）。
 - **前端（`packages/web/src/**/*.test.tsx`）：** 用 React Testing Library 渲染真实的路由表（`renderRoute('/zh/')`），用 user-event 像用户那样操作，用 MSW 在网络层拦截 `/api`。模拟响应用 `test/api-mocks.ts` 里按 API 类型编写的 handler。前台每个页面的外框都会查询购物车（页头的件数）和店铺信息（公告栏和页脚），所以 `test/server.ts` 默认回答空购物车（`emptyCart`）和 `storeInfo`，重置 handler 后也保留；测试用 `server.use(mockApi.cart(...))` 换成别的购物车，修改购物车后要刷新的，传入返回当时购物车的函数。页面让浏览器离开 React 应用时（如去登录），测试监视 `browser.leaveFor` 看它去哪里（jsdom 不能真的跳转）。照片上传测试用 `mockApi.photoStorage` 模拟 S3；jsdom 的 `FormData`、`File` 不能由 Node 的 fetch 发送，`test/setup.ts` 在发送前把它们换成 Node 的。
 
-不给单个组件、领域对象或用例写单元测试：业务规则通过 API 的 HTTP 接口测试，界面行为通过页面测试。
+- **端到端（`packages/e2e`）：** 用 Playwright 在真实的浏览器里走完整的流程，见下一节。
+
+不给单个组件、领域对象或用例写单元测试：业务规则通过 API 的 HTTP 接口测试，界面行为通过页面测试，端到端测试只检查各部分接起来以后的主要流程。
+
+### 端到端测试
+
+第一次运行前安装浏览器：`npx playwright install --with-deps --only-shell chromium`。然后（DynamoDB Local 要在运行）：
+
+```sh
+npm run test:e2e                             # 先构建前端，再运行全部
+npm run test:e2e -- stock                    # 只运行 tests/stock.spec.ts
+npm run test:e2e -- --project=mobile         # 只用手机尺寸的浏览器
+```
+
+想看着浏览器操作（需要能显示窗口，WSL2 上是 WSLg），先安装完整版浏览器：`npx playwright install chromium`。然后：
+
+```sh
+SLOW_MO=500 npm run test:e2e -- purchase --headed --workers=1 --project=desktop  # 打开窗口，每步停 0.5 秒
+npm run test:e2e -- --ui                     # 测试界面：选择测试运行，逐步回看每个操作
+```
+
+每个测试都打开一家自己的店（`support/shop.ts`）：新的 DynamoDB 表、空闲端口、前端的生产构建，以及和 Lambda 一样组装的 API。所以测试可以同时运行，互不影响。设计见 [ADR 0015](docs/adr/0015-end-to-end-tests.md)。
+
+| 文件 | 检查什么 |
+| --- | --- |
+| `purchase.spec.ts` | 从首页买到收到邮件、打开订单页；中文购物全程保持中文；付款通知迟到；订单页要有令牌 |
+| `stock.spec.ts` | 最后一件不会卖给两个人；离开付款页或付款页过期后，库存释放 |
+| `storefront.spec.ts` | 类别、排序、草稿不可见、语言切换、购物车保留和改价提示、手机上不横向滚动 |
+| `admin-orders.spec.ts` | 发货、取消并全额退款、退款处理中、被拒绝和事后失败、邮件发送失败后补发 |
+| `admin-shop.spec.ts` | 新增商品（含照片）并上架、下架、两人同时编辑、类别排序、运费和特商法、政策页面、登出、锁定数 |
+
+- `customer`、`otherCustomer`、`owner` 是各用一个浏览器的人；`shop.stripe` 扮演 Stripe，`shop.mail(收件人)` 是发出的邮件，`shop.seed` 直接写入商品和类别。
+- 页面抛出错误、请求了外部网站，或 API 记了 error 日志时，测试也会失败。测试故意引起的错误用 `test.use({ expectedErrors: [事件名] })` 声明。
+- 标了 `@mobile` 的测试还会用手机尺寸再跑一遍。
+- 失败的测试在 `packages/e2e/test-results/` 里留下截图和 trace，用 `npx playwright show-trace <trace.zip>` 逐步查看；CI 上从失败的运行下载 `playwright-report`。
+
+**测不到的：** 真正的 Stripe、SES、Cognito（MFA）、S3 和 CloudFront（包括约一分钟的缓存），以及 Safari。这些在 staging 上手动检查（#19）。
 
 ## 购物车
 
@@ -350,7 +387,7 @@ Lambda 另外需要 `PHOTO_BUCKET`（照片所在的存储桶）、`SITE_URL`、
 
 ## CI
 
-`.github/workflows/ci.yml`：每个 pull request 运行类型检查、lint、API 测试（DynamoDB Local 作为 service container）、前端测试、前端构建，以及 `cdk synth`（staging、production、带自定义域名、告警和预算的 production、部署权限栈）。
+`.github/workflows/ci.yml`：每个 pull request 运行类型检查、lint、API 测试（DynamoDB Local 作为 service container）、前端测试、前端构建，以及 `cdk synth`（staging、production、带自定义域名、告警和预算的 production、部署权限栈）；另一个 job 同时运行端到端测试，失败时保存报告 7 天。
 
 ## 部署（AWS）
 

@@ -3,6 +3,7 @@
   "references": [
     { "path": "./packages/api" },
     { "path": "./packages/web" },
-    { "path": "./packages/infra" }
+    { "path": "./packages/infra" },
+    { "path": "./packages/e2e" }
   ]
 }

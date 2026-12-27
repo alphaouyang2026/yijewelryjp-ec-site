@@ -5,7 +5,8 @@
   "workspaces": [
     "packages/api",
     "packages/web",
-    "packages/infra"
+    "packages/infra",
+    "packages/e2e"
   ],
   "engines": {
     "node": ">=24"
@@ -20,6 +21,7 @@
     "test": "npm run test:api && npm run test:web",
     "test:api": "npm run test -w @yi/api",
     "test:web": "npm run test -w @yi/web",
+    "test:e2e": "npm run build && npm run test -w @yi/e2e --",
     "build": "npm run build -w @yi/web"
   },
   "devDependencies": {
