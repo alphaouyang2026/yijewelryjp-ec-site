@@ -315,7 +315,7 @@ const atomTextConfig = {
 };
 
 export default defineConfig([
-  globalIgnores(['**/dist', '**/.vitest', '**/coverage', '**/cdk.out']),
+  globalIgnores(['**/dist', '**/.vitest', '**/coverage', '**/cdk.out', '**/playwright-report', '**/test-results']),
   {
     files: ['**/*.{js,ts,tsx}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
@@ -325,6 +325,7 @@ export default defineConfig([
       'eslint.config.js',
       'packages/api/**/*.ts',
       'packages/infra/**/*.ts',
+      'packages/e2e/**/*.ts',
       'packages/*/vite*.config.ts',
       'packages/*/vitest*.config.ts',
     ],
