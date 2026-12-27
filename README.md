@@ -24,8 +24,10 @@ packages/api/src/
 ├── store/            店铺     │   domain/ application/ infrastructure/ interface/
 ├── identity/         店主身份 ┘
 ├── operations/       健康检查（不是上下文，按同样的方式分层）
+├── pages/            各页面的 HTML（title、链接预览、结构化数据）、sitemap.xml、robots.txt（不是上下文，同样分层）
 ├── platform/         基础设施层用的技术部件：DynamoDB 单表、读取 Secrets Manager、写日志；dynamodb-local.ts 只供本地开发和测试使用
 ├── app.ts            createApp：把注入的适配器交给各用例，挂上各模块的路由
+├── site.ts           createSite：createApp 加上各页面的 HTML，即 Lambda 提供的整个网站
 ├── dynamodb-adapters.ts  DynamoDB 上的仓储和表探测
 ├── local.ts          本地入口（Node.js + DynamoDB Local，店主登录用开发用身份，见"后台登录"）
 ├── lambda.ts         Lambda 入口（启动时从 Secrets Manager 读取机密，店主登录用 Cognito）
@@ -153,6 +155,7 @@ npm run test:e2e -- --ui                     # 测试界面：选择测试运行
 | `purchase.spec.ts` | 从首页买到收到邮件、打开订单页；中文购物全程保持中文；付款通知迟到；订单页要有令牌 |
 | `stock.spec.ts` | 最后一件不会卖给两个人；离开付款页或付款页过期后，库存释放 |
 | `storefront.spec.ts` | 类别、排序、草稿不可见、语言切换、购物车保留和改价提示、手机上不横向滚动 |
+| `search-and-sharing.spec.ts` | 每个页面的 HTML 标题和 React 的一致；换页后标题更新、canonical 移除；草稿返回 404 |
 | `admin-orders.spec.ts` | 发货、取消并全额退款、退款处理中、被拒绝和事后失败、邮件发送失败后补发 |
 | `admin-shop.spec.ts` | 新增商品（含照片）并上架、下架、两人同时编辑、类别排序、运费和特商法、政策页面、登出、锁定数 |
 
@@ -162,6 +165,23 @@ npm run test:e2e -- --ui                     # 测试界面：选择测试运行
 - 失败的测试在 `packages/e2e/test-results/` 里留下截图和 trace，用 `npx playwright show-trace <trace.zip>` 逐步查看；CI 上从失败的运行下载 `playwright-report`。
 
 **测不到的：** 真正的 Stripe、SES、Cognito（MFA）、S3 和 CloudFront（包括约一分钟的缓存），以及 Safari。这些在 staging 上手动检查（#19）。
+
+## 搜索引擎与链接预览
+
+React 应用的 HTML 本身没有内容，所以页面的 HTML 由 API 返回（`packages/api/src/pages`）：在构建出的 `index.html` 里写入该页的信息，页面内容仍由 React 显示。设计见 [ADR 0016](docs/adr/0016-page-html-from-the-api.md)。
+
+| 页面 | HTML 里写入什么 |
+| --- | --- |
+| 首页、商品列表、类别、商品、特商法表记、政策页面 | title、canonical、hreflang（`ja`、`zh-Hans`、`en`、`x-default`）、Open Graph；前四种另有 description |
+| 商品 | 另有 schema.org 的 Product：每个规格的日元价格和库存状态。预览用第一张照片，description 以含税价格开头 |
+| 购物车、结账、订单页、后台 | 默认 title 和 noindex |
+| 不存在的页面、草稿、归档商品 | 返回 404 和 noindex，不缓存 |
+
+- 没有照片的页面用 `packages/web/index.html` 里 `og:image` 的图片（黑金 logo）。
+- `sitemap.xml` 列出首页、类别、已上架的商品和店主已写好的政策页面，每种语言一个 URL。`robots.txt` 排除后台、购物车、结账和订单页；不排除 `/api`，因为搜索引擎运行页面时要读它。
+- 页面标题在 API（`page-texts.ts`）和前端的翻译资源里各有一份，要一起改；端到端测试检查两边一致。首页和列表页的 description 也在 `page-texts.ts`。
+- staging 的页面都带 `X-Robots-Tag: noindex`，不会被收录，链接预览仍然可以检查。
+- `npm run dev` 由 Vite 提供页面，不写入这些信息，也没有 sitemap 和 robots.txt；它们用 API 测试（`pages.test.ts`）和端到端测试检查。
 
 ## 购物车
 
@@ -383,7 +403,7 @@ cp packages/api/.env.example packages/api/.env
 | `STRIPE_WEBHOOK_SECRET` | 可选。本地开发时 `stripe listen` 显示的签名密钥（`whsec_…`，见"本地结账"） | 无 |
 | `OWNER_NOTIFICATION_EMAIL` | 新订单通知发到哪里。本地只打印在终端里；Lambda 由 CDK 按部署设置的同名变量设置，不设置时不发通知 | 本地为 `owner@localhost` |
 
-Lambda 另外需要 `PHOTO_BUCKET`（照片所在的存储桶）、`SITE_URL`、`COGNITO_DOMAIN_URL`、`COGNITO_USER_POOL_ID`、`COGNITO_CLIENT_ID`、`COGNITO_CLIENT_SECRET_ARN`、`SESSION_SECRET_ARN`、`STRIPE_SECRET_KEY_ARN`、`STRIPE_WEBHOOK_SECRET_ARN`，有自定义域名时还有 `MAIL_FROM`（发件人；没有时不发邮件，日志里只记录没有发送），都由 CDK 设置（`packages/infra/lib/shop-stack.ts`）。
+Lambda 另外需要 `PHOTO_BUCKET`（照片所在的存储桶）、`SITE_URL`、`SITE_INDEXED`（production 为 `true`，其他为 `false`：不让搜索引擎收录）、`COGNITO_DOMAIN_URL`、`COGNITO_USER_POOL_ID`、`COGNITO_CLIENT_ID`、`COGNITO_CLIENT_SECRET_ARN`、`SESSION_SECRET_ARN`、`STRIPE_SECRET_KEY_ARN`、`STRIPE_WEBHOOK_SECRET_ARN`，有自定义域名时还有 `MAIL_FROM`（发件人；没有时不发邮件，日志里只记录没有发送），都由 CDK 设置（`packages/infra/lib/shop-stack.ts`）。
 
 ## CI
 
@@ -404,11 +424,11 @@ CloudFront（一个域名）
 │                                                  └→ SES（下单确认、新订单通知）
 ├── /assets/*   → S3（Vite 带哈希的文件，缓存一年）
 ├── /images/*   → S3（商品照片，key 不变，缓存一年）
-└── 其他路径     → S3 的 index.html（React 的 HTML 外壳，no-cache；由前端路由处理）
+└── 其他路径     → 同一个 Lambda（各页面的 HTML、sitemap.xml、robots.txt，见"搜索引擎与链接预览"）
 ```
 
-- **API 的缓存：** CloudFront 只按 API 返回的 `Cache-Control` 缓存（`packages/api/src/interface/cache-control.ts`）：公开的数据（商品目录、店铺信息、特商法表记、政策页面）约 60 秒，过期后先返回旧内容再刷新；其他所有响应都是 `no-store`。
-- **前端上传：** 部署时先上传带哈希的文件，再上传 `index.html` 并使 CloudFront 上的旧版本失效，所以新版本立即生效。旧的哈希文件和商品照片不会被删除。
+- **API 的缓存：** CloudFront 只按 API 返回的 `Cache-Control` 缓存（`packages/api/src/interface/cache-control.ts`）：公开的数据（商品目录、店铺信息、特商法表记、政策页面）和各页面的 HTML 约 60 秒，过期后先返回旧内容再刷新；其他所有响应都是 `no-store`。
+- **前端上传：** 部署时先上传带哈希的文件，再更新 Lambda（`index.html` 在它的包里）。CloudFront 上缓存的旧 HTML 约一分钟后换成新的，在那之前仍能用，因为旧的哈希文件不会被删除，商品照片也不会。
 - **照片上传：** 店主的浏览器用 API 签发的预签名 POST 把照片直接上传到存储桶的 `images/products/` 下。存储桶允许来自网站的跨域 POST（没有自定义域名时允许任何 `https://*.cloudfront.net`，因为存储桶无法引用依赖它的分配的域名；授权上传的是签名的策略，不是 CORS）。Lambda 只能写 `images/products/*`。
 - **两个阶段的区别：** 同一套代码，资源名由 CDK 自动生成，互不冲突。production 的表和存储桶在删除栈时保留，表开启删除保护；staging 的会一起删除。
 - **店主登录（Cognito）：** 每个阶段一个用户池：不开放自助注册，用邮箱登录，强制 TOTP MFA，Essentials 功能计划（托管登录页和多语言页面需要它；每月 10,000 名活跃用户以内免费）。托管登录域名是 `yijewelry-<阶段>-<账号ID>.auth.ap-northeast-1.amazoncognito.com`。API 是使用授权码流程的机密应用客户端，回调 URL 是网站域名下的 `/api/admin/auth/callback`，登出后回到网站的 `/`、`/zh/`、`/en/`。应用客户端密钥由 CDK 复制到 Secrets Manager，会话签名密钥由 CDK 生成；Lambda 只能读取这两个机密，不需要任何 Cognito 权限。production 的用户池在删除栈时保留并开启删除保护。没有自定义域名时，这些 URL 使用 CloudFront 的默认域名，CloudFormation 在创建分配后再创建应用客户端。

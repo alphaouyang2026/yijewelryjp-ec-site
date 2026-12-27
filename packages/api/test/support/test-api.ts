@@ -7,6 +7,7 @@ import { CookieJar } from 'tough-cookie';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import * as z from 'zod';
 import { createApp, type AppDeps } from '../../src/app';
+import { createSite } from '../../src/site';
 import { s3PhotoStorage } from '../../src/catalog/infrastructure/s3-photo-storage';
 import { dynamoDbAdapters } from '../../src/dynamodb-adapters';
 import { signedCookies, type SignedCookies } from '../../src/interface/signed-cookies';
@@ -24,7 +25,7 @@ import { createInMemoryPayments } from './in-memory-payments';
 import { createTestClock } from './test-clock';
 
 // Requests never leave the process; the origin only gives cookies a domain to live on.
-const ORIGIN = 'https://shop.test';
+export const ORIGIN = 'https://shop.test';
 
 const TEST_COOKIE_SECRET = 'test-cookie-secret';
 
@@ -41,6 +42,17 @@ export const TEST_SHIPPING_RATES: ShippingRates = { fee: yen(800), freeShippingT
 
 /** Where the test API sends the owner's notices. */
 export const TEST_OWNER_NOTIFICATION_EMAIL = 'orders@yijewelry.test';
+
+/** The frontend's index.html as a build leaves it, cut down to what matters here. */
+const TEST_HTML_SHELL = `<!doctype html>
+<html lang="ja">
+  <head>
+    <title>Y&amp;I Jewelry</title>
+    <meta property="og:image" content="/assets/logo-abc123.jpg" />
+    <script type="module" src="/assets/index-abc123.js"></script>
+  </head>
+  <body><div id="root"></div></body>
+</html>`;
 
 // Every test starts at this instant unless it sets the clock itself.
 const DEFAULT_NOW = new Date('2026-01-01T00:00:00+09:00');
@@ -119,7 +131,7 @@ function faultyUnitsOfWork(start: StartUnitOfWork, faults: CommitFault[]): Start
  * can, and the API's log, which they can read. The test-only routes are mounted too, and `seed` puts data the API
  * cannot create yet into the table.
  */
-export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
+export function useTestApi({ withTable = true, indexed = true }: { withTable?: boolean; indexed?: boolean } = {}) {
   const db = { client: localDynamoClient(), tableName: `test-${randomUUID()}` };
   const clock = createTestClock(DEFAULT_NOW);
   const adminIdentity = createInMemoryAdminIdentity();
@@ -128,7 +140,7 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
   const logger = createInMemoryLogger();
   const adapters = dynamoDbAdapters(db);
   const commitFaults: CommitFault[] = [];
-  const app = createTestApp({
+  const deps: AppDeps = {
     ...adapters,
     startUnitOfWork: faultyUnitsOfWork(adapters.startUnitOfWork, commitFaults),
     photoStorage: s3PhotoStorage({
@@ -146,7 +158,9 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
     payments,
     orderPageUrls: orderPageUrls(ORIGIN),
     mailer,
-  });
+  };
+  const app = createTestApp(deps);
+  const site = createSite({ ...deps, site: { url: ORIGIN, indexed }, shellHtml: TEST_HTML_SHELL });
 
   beforeAll(async () => {
     if (withTable) await createTable(db);
@@ -189,6 +203,10 @@ export function useTestApi({ withTable = true }: { withTable?: boolean } = {}) {
     /** A request to `path` with no cookies other than those in `init`, for routes the typed client cannot name. */
     request(path: string, init?: RequestInit) {
       return app.request(`${ORIGIN}${path}`, init);
+    },
+    /** A request for one of the site's pages, as a crawler makes it (the API is there too, at /api). */
+    page(path: string) {
+      return site.request(`${ORIGIN}${path}`);
     },
     /**
      * Signs `owner` in on `client`, as a browser goes through the admin's

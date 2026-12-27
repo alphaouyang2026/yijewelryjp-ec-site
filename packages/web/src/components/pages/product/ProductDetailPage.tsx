@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLoaderData } from 'react-router';
 import { api } from '../../../api';
+import { BRAND_NAME } from '../../../brand';
 import { useLocale } from '../../../i18n/useLocale';
 import { PhotoGallery } from '../../organisms/PhotoGallery';
 import { ProductInfo, type AddToCartResult } from '../../organisms/ProductInfo';
@@ -39,6 +40,7 @@ export function ProductDetailPage() {
 
   return (
     <StoreLayout categories={categories} {...useStoreFrame()}>
+      <title>{`${product.name} | ${BRAND_NAME}`}</title>
       <div className={styles.page}>
         <div className={styles.photo}>
           <PhotoGallery key={product.slug} photos={product.photos} />

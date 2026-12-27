@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../brand';
 import { useMessages } from '../../../i18n/useMessages';
 import { PageMessage } from '../../organisms/PageMessage';
 import { StoreLayout } from '../../templates/StoreLayout';
@@ -8,6 +9,7 @@ export function ErrorPage() {
   const text = useMessages().error;
   return (
     <StoreLayout categories={[]} {...useStoreFrame()}>
+      <title>{`${text.title} | ${BRAND_NAME}`}</title>
       <PageMessage title={text.title} text={text.text} homeLink={text.home} />
     </StoreLayout>
   );

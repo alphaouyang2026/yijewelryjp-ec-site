@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { useLoaderData } from 'react-router';
+import { BRAND_NAME } from '../../../brand';
 import { useMessages } from '../../../i18n/useMessages';
 import { paths } from '../../../paths';
 import { LocalizedLink } from '../../atoms/LocalizedLink';
@@ -23,6 +24,7 @@ export function HomePage() {
 
   return (
     <StoreLayout categories={categories} {...frame}>
+      <title>{BRAND_NAME}</title>
       <HeroSection />
       <section aria-labelledby={newArrivalsHeadingId} className={styles.section}>
         <SectionHeading id={newArrivalsHeadingId} label={text.newArrivalsLabel} title={text.newArrivalsTitle} />

@@ -58,35 +58,25 @@ const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
 /** Hashed files never change under their name, so browsers and CloudFront keep them for a year. */
 const HASHED_FILE_CACHE = 'public, max-age=31536000, immutable';
 
-/** CloudFront Function statements: rewrite every page path to the React app's HTML shell. */
-const SERVE_HTML_SHELL_FOR_PAGES = `
-  var lastSegment = request.uri.split('/').pop();
-  // A path whose last segment has a file extension is a file in the bucket;
-  // every other path (/, /products, /zh/cart, ...) is a page the React app routes.
-  if (!/\\.[A-Za-z0-9]+$/.test(lastSegment)) {
-    request.uri = '/index.html';
-  }`;
-
 /**
- * The source of a viewer-request CloudFront Function. With `redirect`, a
- * request for one of its host names gets a 301 to the same path and query on
- * `canonicalHost`; any other request runs `statements` (which may change
- * `request`) and goes on.
+ * The source of a viewer-request CloudFront Function: a request for one of
+ * the host names `hosts` gets a 301 to the same path and query on
+ * `canonicalHost`; any other request goes on.
  */
-function viewerRequestFunction(redirect: { canonicalHost: string; hosts: string[] } | undefined, statements = '') {
-  const redirectCheck = redirect
-    ? `
+function hostRedirectFunction({ canonicalHost, hosts }: { canonicalHost: string; hosts: string[] }) {
+  return `
+function handler(event) {
+  var request = event.request;
   var host = request.headers.host ? request.headers.host.value : '';
-  if (${JSON.stringify(redirect.hosts)}.indexOf(host) !== -1) {
+  if (${JSON.stringify(hosts)}.indexOf(host) !== -1) {
     return {
       statusCode: 301,
       statusDescription: 'Moved Permanently',
-      headers: { location: { value: 'https://${redirect.canonicalHost}' + request.uri + queryString(request.querystring) } },
+      headers: { location: { value: 'https://${canonicalHost}' + request.uri + queryString(request.querystring) } },
     };
-  }`
-    : '';
-  const queryStringHelper = redirect
-    ? `
+  }
+  return request;
+}
 
 // The query string as the viewer sent it, repeated keys included.
 function queryString(querystring) {
@@ -98,13 +88,7 @@ function queryString(querystring) {
     });
   });
   return parts.length > 0 ? '?' + parts.join('&') : '';
-}`
-    : '';
-  return `
-function handler(event) {
-  var request = event.request;${redirectCheck}${statements}
-  return request;
-}${queryStringHelper}`;
+}`;
 }
 
 type ShopStackProps = StackProps & {
@@ -115,7 +99,7 @@ type ShopStackProps = StackProps & {
 
 /**
  * One stage of the shop: the API on Lambda behind API Gateway HTTP API, the
- * single DynamoDB table, the bucket with the React build and product images,
+ * single DynamoDB table, the bucket with the React build's files and product images,
  * the CloudFront distribution that serves all of them on one domain, and the
  * Cognito user pool owners sign in to the admin with.
  */
@@ -142,8 +126,8 @@ export class ShopStack extends Stack {
       removalPolicy,
     });
 
-    // The React build under assets/ and index.html at the root, and product
-    // photos under images/products/. Only CloudFront reads it. The owner's
+    // The React build's files under assets/, and product photos under
+    // images/products/. (Its index.html is in the API's bundle.) Only CloudFront reads it. The owner's
     // browser posts photos straight to it with forms the API presigns
     // (packages/api/src/catalog/infrastructure/s3-photo-storage.ts), so it
     // allows cross-origin POSTs from the site. Without a custom domain the
@@ -164,6 +148,24 @@ export class ShopStack extends Stack {
       ],
       removalPolicy,
       autoDeleteObjects: !isProduction,
+    });
+
+    // --- Frontend upload -----------------------------------------------------
+
+    if (!existsSync(join(webDist, 'index.html'))) {
+      throw new Error(`The frontend build is missing at ${webDist}. Run \`npm run build\` first.`);
+    }
+
+    // Old hashed files stay (prune: false) for pages that are still open or
+    // cached; images uploaded by the admin are never touched.
+    const hashedFiles = new BucketDeployment(this, 'DeployHashedFiles', {
+      sources: [Source.asset(webDist)],
+      destinationBucket: bucket,
+      exclude: ['*'],
+      include: ['assets/*'],
+      prune: false,
+      cacheControl: [CacheControl.fromString(HASHED_FILE_CACHE)],
+      memoryLimit: 512,
     });
 
     // --- API -----------------------------------------------------------------
@@ -194,11 +196,19 @@ export class ShopStack extends Stack {
         mainFields: ['module', 'main'],
         // Lets CommonJS dependencies bundled into the ES module call require().
         banner: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+        // The API makes every page's HTML from the frontend's index.html (packages/api/src/pages), which it reads beside its bundle.
+        commandHooks: {
+          beforeInstall: () => [],
+          beforeBundling: () => [],
+          afterBundling: (_inputDir, outputDir) => [`cp "${join(webDist, 'index.html')}" "${outputDir}/index.html"`],
+        },
       },
       logGroup: apiLogs,
       // Each line a JSON object, what the API logs under `message` (packages/api/src/platform/console-logger.ts).
       loggingFormat: LoggingFormat.JSON,
     });
+    // Hashed files first, so the pages never point at files that are not there yet.
+    api.node.addDependency(hashedFiles);
     // Read/write includes dynamodb:DescribeTable, which the health check uses.
     table.grantReadWriteData(api);
     // Upload forms are signed with the function's credentials: S3 accepts an
@@ -216,21 +226,10 @@ export class ShopStack extends Stack {
 
     const siteOrigin = S3BucketOrigin.withOriginAccessControl(bucket);
 
-    // index.html is uploaded with `no-cache`, so CloudFront revalidates it on
-    // every request and a deploy takes effect at once.
-    const pagesCachePolicy = new CachePolicy(this, 'PagesCachePolicy', {
-      comment: 'Y&I pages: cached only as the file in the bucket allows',
-      minTtl: Duration.seconds(0),
-      defaultTtl: Duration.seconds(0),
-      maxTtl: Duration.days(365),
-      enableAcceptEncodingGzip: true,
-      enableAcceptEncodingBrotli: true,
-    });
-
     // The API decides what may be cached and for how long through
     // Cache-Control (packages/api/src/interface/cache-control.ts): public
-    // data (catalog, store information, legal pages) for about a minute,
-    // everything else never. Responses that
+    // data (catalog, store information, legal pages) and the pages' HTML for
+    // about a minute, everything else never. Responses that
     // depend on cookies (cart, admin) are always no-store, so cookies need not
     // be part of the cache key; the query string is (it carries the locale).
     const apiCachePolicy = new CachePolicy(this, 'ApiCachePolicy', {
@@ -252,22 +251,18 @@ export class ShopStack extends Stack {
         ? { canonicalHost: config.domain.domainName, hosts: config.domain.redirectDomainNames }
         : undefined;
 
-    const pageRouting = new CloudFrontFunction(this, 'PageRouting', {
-      comment: 'Y&I: serve the React HTML shell for every page path',
-      runtime: FunctionRuntime.JS_2_0,
-      code: FunctionCode.fromInline(viewerRequestFunction(redirect, SERVE_HTML_SHELL_FOR_PAGES)),
-    });
-
     const hostRedirect = redirect
       ? new CloudFrontFunction(this, 'HostRedirect', {
           comment: `Y&I: redirect ${redirect.hosts.join(', ')} to ${redirect.canonicalHost}`,
           runtime: FunctionRuntime.JS_2_0,
-          code: FunctionCode.fromInline(viewerRequestFunction(redirect)),
+          code: FunctionCode.fromInline(hostRedirectFunction(redirect)),
         })
       : undefined;
     const hostRedirectAssociations = hostRedirect
       ? [{ function: hostRedirect, eventType: FunctionEventType.VIEWER_REQUEST }]
       : undefined;
+
+    const apiOrigin = new HttpOrigin(apiDomain, { protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY });
 
     const fileBehavior: BehaviorOptions = {
       origin: siteOrigin,
@@ -279,17 +274,17 @@ export class ShopStack extends Stack {
 
     const distribution = new Distribution(this, 'Distribution', {
       comment: `Y&I Jewelry (${config.stage})`,
-      defaultRootObject: 'index.html',
+      // Every page's HTML, sitemap.xml and robots.txt. They are the same for every visitor, so no cookies are sent on.
       defaultBehavior: {
-        origin: siteOrigin,
+        origin: apiOrigin,
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        cachePolicy: pagesCachePolicy,
+        cachePolicy: apiCachePolicy,
         responseHeadersPolicy: ResponseHeadersPolicy.SECURITY_HEADERS,
-        functionAssociations: [{ function: pageRouting, eventType: FunctionEventType.VIEWER_REQUEST }],
+        functionAssociations: hostRedirectAssociations,
       },
       additionalBehaviors: {
         '/api/*': {
-          origin: new HttpOrigin(apiDomain, { protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY }),
+          origin: apiOrigin,
           viewerProtocolPolicy: ViewerProtocolPolicy.HTTPS_ONLY,
           allowedMethods: AllowedMethods.ALLOW_ALL,
           cachedMethods: CachedMethods.CACHE_GET_HEAD,
@@ -312,39 +307,6 @@ export class ShopStack extends Stack {
       // Only a custom certificate can raise the minimum; CloudFront's default certificate is fixed.
       minimumProtocolVersion: certificate ? SecurityPolicyProtocol.TLS_V1_2_2021 : undefined,
     });
-
-    // --- Frontend upload -----------------------------------------------------
-
-    if (!existsSync(join(webDist, 'index.html'))) {
-      throw new Error(`The frontend build is missing at ${webDist}. Run \`npm run build\` first.`);
-    }
-    const site = Source.asset(webDist);
-
-    // Hashed files first, so a new HTML shell never points at files that are
-    // not there yet. Old hashed files stay (prune: false) for pages that are
-    // still open; images uploaded by the admin are never touched.
-    const hashedFiles = new BucketDeployment(this, 'DeployHashedFiles', {
-      sources: [site],
-      destinationBucket: bucket,
-      exclude: ['*'],
-      include: ['assets/*'],
-      prune: false,
-      cacheControl: [CacheControl.fromString(HASHED_FILE_CACHE)],
-      memoryLimit: 512,
-    });
-
-    const htmlShell = new BucketDeployment(this, 'DeployHtmlShell', {
-      sources: [site],
-      destinationBucket: bucket,
-      exclude: ['assets/*'],
-      prune: false,
-      cacheControl: [CacheControl.noCache()],
-      distribution,
-      // Every page path is rewritten to /index.html, so this one path covers them all.
-      distributionPaths: ['/index.html'],
-      memoryLimit: 512,
-    });
-    htmlShell.node.addDependency(hashedFiles);
 
     // --- Custom domain -------------------------------------------------------
 
@@ -478,6 +440,8 @@ export class ShopStack extends Stack {
     stripeSecretKey.grantRead(api);
     stripeWebhookSecret.grantRead(api);
     api.addEnvironment('SITE_URL', siteUrl);
+    // Staging is a copy of the shop: search engines must not list it.
+    api.addEnvironment('SITE_INDEXED', String(isProduction));
     api.addEnvironment('COGNITO_DOMAIN_URL', managedLogin.baseUrl());
     api.addEnvironment('COGNITO_USER_POOL_ID', ownerPool.userPoolId);
     api.addEnvironment('COGNITO_CLIENT_ID', adminClient.userPoolClientId);
