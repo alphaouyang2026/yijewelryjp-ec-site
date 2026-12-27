@@ -2,7 +2,7 @@
 
 前端是 Vite 构建的 React 单页应用，作为静态文件放在 S3；后端是 Lambda 上的 Hono JSON API，前面是 API Gateway HTTP API。两者在同一个 CloudFront 域名下，`/api/*` 转给 API，cookie 都是第一方的。这样流量小的时候费用接近零，店主要维护的服务器为零；前后端都是 TypeScript，前端通过 Hono RPC 直接使用 API 路由的类型（`@yi/api` 只导出类型，前端只做 `import type`），不手写重复的类型，也不做代码生成。
 
-单页应用的 HTML 没有页面内容，而聊天软件和社交网站抓取链接预览时不执行 JavaScript，所以首页、类别页、商品页的 HTML 请求由 API 的 Lambda 处理：读取构建出的 HTML 外壳，写入该页的 title、description、canonical、OG 标签和结构化数据再返回，页面内容仍由 React 在浏览器里渲染。
+单页应用的 HTML 没有页面内容，而聊天软件和社交网站抓取链接预览时不执行 JavaScript，所以首页、类别页、商品页的 HTML 请求由 API 的 Lambda 处理：读取构建出的 HTML 外壳，写入该页的 title、description、canonical、OG 标签和结构化数据再返回，页面内容仍由 React 在浏览器里渲染。（实现时改为所有页面的 HTML 都由 API 返回，见 ADR 0016。）
 
 ## Considered Options
 

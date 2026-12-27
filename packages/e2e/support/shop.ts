@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { S3Client } from '@aws-sdk/client-s3';
 import { Hono } from 'hono';
 import Stripe from 'stripe';
-import { createApp } from '../../api/src/app';
 import { s3PhotoStorage } from '../../api/src/catalog/infrastructure/s3-photo-storage';
 import { dynamoDbAdapters } from '../../api/src/dynamodb-adapters';
 import { adminReturnUrls } from '../../api/src/identity/infrastructure/admin-urls';
@@ -13,12 +12,13 @@ import { orderPageUrls } from '../../api/src/ordering/infrastructure/order-page-
 import { stripePayments } from '../../api/src/ordering/infrastructure/stripe-payments';
 import { createTable, deleteTable, localDynamoClient } from '../../api/src/platform/dynamodb-local';
 import { systemClock } from '../../api/src/shared-kernel/clock';
+import { createSite } from '../../api/src/site';
 import { storeConfigFromEnv } from '../../api/src/store/infrastructure/store-config-from-env';
 import { catalogSeed } from '../../api/test/support/catalog-seed';
 import { createInMemoryLogger } from '../../api/test/support/in-memory-logger';
 import { createInMemoryMailer } from '../../api/test/support/in-memory-mailer';
 import { listen } from './listen';
-import { builtSite } from './site';
+import { builtFiles, shellHtml } from './site';
 import { openStripe, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } from './stripe';
 
 /** Where the shop sends the owner's notices, and who signs in to the admin. */
@@ -39,7 +39,7 @@ export async function openShop() {
   const mailer = createInMemoryMailer();
   const logger = createInMemoryLogger();
 
-  const api = createApp({
+  const site = createSite({
     ...dynamoDbAdapters(db),
     photoStorage: s3PhotoStorage({
       client: new S3Client({
@@ -63,8 +63,10 @@ export async function openShop() {
     }),
     orderPageUrls: orderPageUrls(url),
     mailer,
+    site: { url, indexed: true },
+    shellHtml: await shellHtml(),
   });
-  server.answerWith(new Hono().route('/', api).route('/', localPhotoBucket()).route('/', builtSite()).fetch);
+  server.answerWith(new Hono().route('/', localPhotoBucket()).route('/', builtFiles()).route('/', site).fetch);
 
   return {
     url,

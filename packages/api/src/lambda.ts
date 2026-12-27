@@ -1,10 +1,10 @@
 // AWS Lambda entry point for requests from API Gateway HTTP API (payload format 2.0).
+import { readFileSync } from 'node:fs';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { SESv2Client } from '@aws-sdk/client-sesv2';
 import { handle } from 'hono/aws-lambda';
-import { createApp } from './app';
 import { s3PhotoStorage } from './catalog/infrastructure/s3-photo-storage';
 import { dynamoDbAdapters } from './dynamodb-adapters';
 import { adminReturnUrls } from './identity/infrastructure/admin-urls';
@@ -17,6 +17,7 @@ import { unsentMailer } from './ordering/infrastructure/unsent-mailer';
 import { consoleLogger } from './platform/console-logger';
 import { readSecretString } from './platform/secrets-manager';
 import { systemClock } from './shared-kernel/clock';
+import { createSite } from './site';
 import { storeConfigFromEnv } from './store/infrastructure/store-config-from-env';
 
 // Set by packages/infra (lib/shop-stack.ts).
@@ -24,6 +25,7 @@ const env = requiredEnv(
   'TABLE_NAME',
   'PHOTO_BUCKET',
   'SITE_URL',
+  'SITE_INDEXED',
   'COGNITO_DOMAIN_URL',
   'COGNITO_USER_POOL_ID',
   'COGNITO_CLIENT_ID',
@@ -48,7 +50,7 @@ const storeConfig = storeConfigFromEnv(process.env);
 
 const logger = consoleLogger();
 
-const app = createApp({
+const app = createSite({
   ...dynamoDbAdapters({ client: new DynamoDBClient({}), tableName: env.TABLE_NAME }),
   // Upload forms are signed with the function's own credentials, which may put photos into the bucket.
   photoStorage: s3PhotoStorage({ client: new S3Client({}), bucket: env.PHOTO_BUCKET }),
@@ -71,6 +73,9 @@ const app = createApp({
   mailer: process.env.MAIL_FROM
     ? sesMailer(new SESv2Client({}), { from: process.env.MAIL_FROM, replyTo: storeConfig.ownerNotificationEmail })
     : unsentMailer(logger),
+  site: { url: env.SITE_URL, indexed: env.SITE_INDEXED === 'true' },
+  // The stack puts the frontend's index.html beside this bundle.
+  shellHtml: readFileSync(new URL('./index.html', import.meta.url), 'utf8'),
 });
 
 export const handler = handle(app);

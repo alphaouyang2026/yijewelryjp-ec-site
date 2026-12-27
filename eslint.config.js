@@ -14,22 +14,22 @@ const forbid = (regex, message, options = {}) => ({ regex, message, caseSensitiv
 // ---------------------------------------------------------------------------
 // API (packages/api/src): DDD layers. See docs/adr/0002-backend-ddd-layers.md.
 //
-// Each bounded context, and the operations module, has the layers
+// Each bounded context, and the operations and pages modules, has the layers
 // domain <- application <- interface, with infrastructure implementing the
 // domain's interfaces. Contexts use each other only through the other
 // context's application layer. Beside them: the shared kernel (shared domain
 // concepts), interface (parts every interface layer shares) and platform
 // (technical building blocks for infrastructure). The composition root
-// (app.ts, dynamodb-adapters.ts) and the entry points (local.ts, lambda.ts) sit
+// (app.ts, site.ts, dynamodb-adapters.ts) and the entry points (local.ts, lambda.ts) sit
 // outside the layers and may import anything.
 // ---------------------------------------------------------------------------
 
 const API_CONTEXTS = ['catalog', 'ordering', 'store', 'identity'];
-const API_MODULES = [...API_CONTEXTS, 'operations'];
+const API_MODULES = [...API_CONTEXTS, 'operations', 'pages'];
 
 const FRAMEWORKS = '^(hono|zod)(/|$)|^@hono/|^@aws-sdk/';
 const COMPOSITION_ROOT = forbid(
-  '^(\\.\\./)+(app|dynamodb-adapters|local|lambda|index)$',
+  '^(\\.\\./)+(app|site|dynamodb-adapters|local|lambda|index)$',
   'Only the entry points assemble the API; layers never import the composition root.',
 );
 // DynamoDB Local, the dev identity (signs anyone in as an owner, without

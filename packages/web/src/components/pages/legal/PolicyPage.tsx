@@ -1,4 +1,5 @@
 import { useLoaderData } from 'react-router';
+import { BRAND_NAME } from '../../../brand';
 import { useMessages } from '../../../i18n/useMessages';
 import { SectionHeading } from '../../molecules/SectionHeading';
 import { PolicyText } from '../../organisms/PolicyText';
@@ -13,6 +14,7 @@ export function PolicyPage() {
   const text = useMessages().policyPage;
   return (
     <StoreLayout categories={categories} {...useStoreFrame()}>
+      <title>{`${text.titles[policy]} | ${BRAND_NAME}`}</title>
       <div className={styles.page}>
         <SectionHeading level={1} label={text.label} title={text.titles[policy]} />
         <PolicyText policy={policy} page={page} />
