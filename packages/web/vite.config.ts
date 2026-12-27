@@ -17,5 +17,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
+    // Longer than one wait for the page (asyncUtilTimeout in setup.ts), so a failing wait says what is missing.
+    testTimeout: 15_000,
   },
 });

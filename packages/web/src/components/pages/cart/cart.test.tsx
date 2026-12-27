@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, test } from 'vitest';
 import type { Cart, CartLine } from '../../../api';
@@ -266,7 +266,8 @@ describe('changing the cart', () => {
     await user.click(await screen.findByRole('button', { name: '数量を増やす' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('在庫が足りません。1点までご購入いただけます。');
-    expect(await screen.findByRole('button', { name: '数量を増やす' })).toBeDisabled();
+    // The button was there all along; it is disabled once the reloaded cart shows, which can be after the alert.
+    await waitFor(() => expect(screen.getByRole('button', { name: '数量を増やす' })).toBeDisabled());
     expect(screen.getByRole('group', { name: '数量' })).toHaveTextContent('1');
   });
 
