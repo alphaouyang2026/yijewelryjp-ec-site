@@ -26,6 +26,7 @@
 
 .moves {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   margin-left: auto;
 }
@@ -38,4 +39,24 @@
 
 .save {
   align-self: flex-start;
+}
+
+.startDelete {
+  align-self: flex-start;
+}
+
+.delete {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.confirm {
+  font-weight: var(--font-weight-medium);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }

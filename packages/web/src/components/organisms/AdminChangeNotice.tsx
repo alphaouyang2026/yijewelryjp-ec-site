@@ -30,6 +30,7 @@ export function AdminChangeNotice<Done extends string>({
     failed: text.forms.failed,
     stale: staleText,
     invalidTransition: text.productActions.invalidTransition,
+    categoryInUse: text.forms.failed,
     processing: text.forms.processing,
     refundRefused: text.forms.failed,
     ...problemText,

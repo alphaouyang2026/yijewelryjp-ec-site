@@ -4,11 +4,12 @@ import { version } from '../../interface/form-fields';
 import { localeQuery } from '../../interface/locale-query';
 import type {
   CreateCategory,
+  DeleteCategory,
   ListAdminCategories,
   RenameCategory,
   ReorderCategories,
 } from '../application/manage-categories';
-import { catalogJsonBody, categoryName, categoryOrderBody, slug, slugParam } from './admin-catalog-input';
+import { catalogJsonBody, categoryName, categoryOrderBody, slug, slugParam, versionQuery } from './admin-catalog-input';
 import { changeResponse } from './catalog-change-response';
 
 const newCategoryBody = z.object({ slug, name: categoryName });
@@ -19,6 +20,7 @@ export function adminCategoryRoutes(useCases: {
   listAdminCategories: ListAdminCategories;
   createCategory: CreateCategory;
   renameCategory: RenameCategory;
+  deleteCategory: DeleteCategory;
 }) {
   return new Hono()
     .get('/', localeQuery, async (c) => c.json(await useCases.listAdminCategories(c.req.valid('query')), 200))
@@ -31,6 +33,15 @@ export function adminCategoryRoutes(useCases: {
         await useCases.renameCategory({
           category: { slug: c.req.valid('param').slug, version: c.req.valid('json').version },
           name: c.req.valid('json').name,
+        }),
+        200,
+      ),
+    )
+    .delete('/:slug', slugParam, versionQuery, async (c) =>
+      changeResponse(
+        c,
+        await useCases.deleteCategory({
+          category: { slug: c.req.valid('param').slug, version: c.req.valid('query').version },
         }),
         200,
       ),

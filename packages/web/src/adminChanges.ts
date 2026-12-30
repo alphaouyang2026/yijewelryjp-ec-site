@@ -5,11 +5,19 @@ import type { InvalidInput } from './api';
 
 /**
  * Why an admin change did not do what was asked: invalid input, a failure,
- * an outdated version, or a status change not allowed; or it is still
+ * an outdated version (or what was to change is gone), a status change not
+ * allowed, or deleting a category that still has products; or it is still
  * processing (202: say, a refund not confirmed yet), or the payment service
  * refused a refund (502 refund_refused).
  */
-export type ChangeProblem = 'invalid' | 'failed' | 'stale' | 'invalidTransition' | 'processing' | 'refundRefused';
+export type ChangeProblem =
+  | 'invalid'
+  | 'failed'
+  | 'stale'
+  | 'invalidTransition'
+  | 'categoryInUse'
+  | 'processing'
+  | 'refundRefused';
 
 /** What an admin page tells the owner after a change: which change was `Done`, or why nothing changed. */
 export type ChangeNotice<Done extends string> =
@@ -71,7 +79,16 @@ export function useAdminChanges<Done extends string>(initial: ChangeNotice<Done>
         setNotice({ tone: 'problem', text: 'invalid' });
       } else if (res.status === 409) {
         const { error } = (await res.json()) as { error?: string };
-        setNotice({ tone: 'problem', text: error === 'invalid_status_transition' ? 'invalidTransition' : 'stale' });
+        const problem =
+          error === 'invalid_status_transition'
+            ? 'invalidTransition'
+            : error === 'category_in_use'
+              ? 'categoryInUse'
+              : 'stale';
+        setNotice({ tone: 'problem', text: problem });
+      } else if (res.status === 404) {
+        // What was to be changed is no longer there.
+        setNotice({ tone: 'problem', text: 'stale' });
       } else {
         setNotice({ tone: 'problem', text: 'failed' });
       }

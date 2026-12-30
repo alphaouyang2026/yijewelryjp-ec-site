@@ -18,7 +18,7 @@ type FormErrors = { form: 'create'; errors: FieldErrors } | { form: 'rename'; sl
 
 /**
  * The categories: their order (which the store's navigation follows), each
- * one's names, and the form that adds one. Every change is sent with the
+ * one's names, deleting one, and the form that adds one. Every change is sent with the
  * versions the page loaded; if someone changed the categories since, the page
  * says so and the owner loads the latest before trying again.
  */
@@ -28,7 +28,7 @@ export function AdminCategoriesPage() {
   const text = messages.categories;
   const locale = useLocale();
   const headers = useCsrfHeaders();
-  const changes = useAdminChanges<'reordered' | 'saved' | 'added'>();
+  const changes = useAdminChanges<'reordered' | 'saved' | 'added' | 'deleted'>();
   const [formErrors, setFormErrors] = useState<FormErrors | null>(null);
   // A new key empties the new-category form once a category is added.
   const [createFormKey, setCreateFormKey] = useState(0);
@@ -70,6 +70,17 @@ export function AdminCategoriesPage() {
     });
   }
 
+  function remove(category: AdminCategory) {
+    void changes.send(
+      () =>
+        api.admin.categories[':slug'].$delete(
+          { param: { slug: category.slug }, query: { version: String(category.version) } },
+          { headers },
+        ),
+      { done: 'deleted', onStored: () => setFormErrors(null) },
+    );
+  }
+
   async function reload() {
     setFormErrors(null);
     await changes.reload();
@@ -89,8 +100,9 @@ export function AdminCategoriesPage() {
       <AdminPageHeading title={messages.sections.categories} />
       <AdminChangeNotice
         notice={changes.notice}
-        doneText={{ reordered: text.reordered, saved: text.saved, added: text.added }}
+        doneText={{ reordered: text.reordered, saved: text.saved, added: text.added, deleted: text.deleted }}
         staleText={text.stale}
+        problemText={{ categoryInUse: text.inUse }}
         onReload={reload}
       />
       <CategoryList
@@ -99,6 +111,7 @@ export function AdminCategoriesPage() {
         renameErrorsOf={renameErrorsOf}
         onMove={move}
         onRename={rename}
+        onDelete={remove}
       />
       <CategoryCreateForm
         key={createFormKey}

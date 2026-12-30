@@ -1,4 +1,4 @@
-import { ConditionalCheckFailedException, TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import { isWriteConflict } from '../../platform/dynamodb-unit-of-work';
 
 // Every product and category item carries a version, and every write to one
 // is conditional on the version the owner's change was made from (see
@@ -21,11 +21,11 @@ export function onVersion(read: number) {
   };
 }
 
-/** Whether a write, or a transaction of writes, failed because an item was not at the version its write required. */
+/**
+ * Whether a write, or a transaction of writes, failed because an item was not
+ * at the version its write required, or because another transaction was writing
+ * it at that moment: either way nothing was written, and the owner reloads.
+ */
 export function isStaleWrite(error: unknown): boolean {
-  return (
-    error instanceof ConditionalCheckFailedException ||
-    (error instanceof TransactionCanceledException &&
-      (error.CancellationReasons ?? []).some((reason) => reason.Code === 'ConditionalCheckFailed'))
-  );
+  return isWriteConflict(error);
 }

@@ -431,6 +431,12 @@ export const zh: Messages = {
       addTitle: '添加类别',
       add: '添加',
       added: '已添加类别。',
+      startDelete: (name) => `删除 ${name}…`,
+      confirmDelete: '删除后无法撤回。确定要删除此类别吗？',
+      delete: '删除',
+      keep: '不删除',
+      deleted: '已删除类别。',
+      inUse: '此类别中还有商品（包括草稿和归档），不能删除。请先在编辑商品时改为其他类别或“无”，再重新删除。',
       stale: '类别已在其他页面被修改。请先加载最新内容，再重新操作。',
     },
     settings: {

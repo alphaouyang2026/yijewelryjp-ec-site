@@ -436,6 +436,13 @@ export const en: Messages = {
       addTitle: 'Add a category',
       add: 'Add',
       added: 'The category was added.',
+      startDelete: (name) => `Delete ${name}…`,
+      confirmDelete: 'Deleting cannot be undone. Delete this category?',
+      delete: 'Delete',
+      keep: 'Keep the category',
+      deleted: 'Category deleted.',
+      inUse:
+        'This category still has products (including drafts and archived ones), so it cannot be deleted. Edit them to use another category or “None”, then try again.',
       stale: 'The categories were changed elsewhere. Load the latest version, then try again.',
     },
     settings: {

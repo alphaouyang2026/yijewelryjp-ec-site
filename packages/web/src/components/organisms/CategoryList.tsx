@@ -8,7 +8,7 @@ import styles from './CategoryList.module.css';
 
 /**
  * The categories in the owner's order, which the store's navigation follows:
- * each can move up or down and be renamed. `renameErrorsOf` gives the API's
+ * each can move up or down, be renamed and be deleted. `renameErrorsOf` gives the API's
  * errors for a category's last rename, per locale.
  */
 export function CategoryList({
@@ -17,12 +17,14 @@ export function CategoryList({
   renameErrorsOf,
   onMove,
   onRename,
+  onDelete,
 }: {
   categories: AdminCategory[];
   busy: boolean;
   renameErrorsOf: (slug: string) => Partial<Record<Locale, string>>;
   onMove: (index: number, direction: -1 | 1) => void;
   onRename: (category: AdminCategory, name: LocalizedValues) => void;
+  onDelete: (category: AdminCategory) => void;
 }) {
   const text = useMessages().admin.categories;
   const headingId = useId();
@@ -46,6 +48,7 @@ export function CategoryList({
                 errors={renameErrorsOf(category.slug)}
                 onMove={(direction) => onMove(index, direction)}
                 onRename={(name) => onRename(category, name)}
+                onDelete={() => onDelete(category)}
               />
             </li>
           ))}

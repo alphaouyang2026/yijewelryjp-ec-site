@@ -5,6 +5,7 @@ import { getProduct } from './catalog/application/get-product';
 import { listProducts } from './catalog/application/list-products';
 import {
   createCategory,
+  deleteCategory,
   listAdminCategories,
   renameCategory,
   reorderCategories,
@@ -156,6 +157,7 @@ export function createApp(deps: AppDeps) {
         listAdminCategories: listAdminCategories(deps),
         createCategory: createCategory(deps),
         renameCategory: renameCategory(deps),
+        deleteCategory: deleteCategory(deps),
       }),
     )
     .route('/category-order', categoryOrderRoutes({ reorderCategories: reorderCategories(deps) }))

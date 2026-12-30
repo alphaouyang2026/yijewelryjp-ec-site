@@ -53,12 +53,12 @@ const adminOrdersUrl = api.admin.orders.$url().href;
  * How a mocked admin change answers: 200 (or 201 for creating) with the
  * stored product or category, 202 with it while still processing (a refund
  * not confirmed yet), 400 with field errors, 409 when made from an outdated
- * version, or 502 when the payment service refused a refund.
+ * version (or deleting a category that has products), or 502 when the payment service refused a refund.
  */
 export type AdminChangeReply<Changed extends Record<string, unknown>> =
   | { status: 200 | 201 | 202; body: Changed }
   | { status: 400; body: InvalidInput }
-  | { status: 409; body: StaleVersion | { error: 'invalid_status_transition' } }
+  | { status: 409; body: StaleVersion | { error: 'invalid_status_transition' } | { error: 'category_in_use' } }
   | { status: 502; body: { error: 'refund_refused' } };
 
 const reply = <Changed extends Record<string, unknown>>({ status, body }: AdminChangeReply<Changed>) => HttpResponse.json(body, { status });
@@ -368,6 +368,24 @@ export const mockApi = {
     http.put(`${adminCategoriesUrl}/:slug`, ({ request }) => {
       requests.push(request);
       return reply(answer);
+    }),
+
+  /**
+   * Answers requests to delete a category with `answer` (also 404 for one that
+   * is gone, or 500), once `until` resolves if given; `requests` collects each request.
+   */
+  adminDeleteCategory: (
+    answer:
+      | AdminChangeReply<{ slug: string }>
+      | { status: 404; body: typeof notFound }
+      | { status: 500; body: { error: 'internal' } },
+    requests: Request[] = [],
+    until?: Promise<void>,
+  ) =>
+    http.delete(`${adminCategoriesUrl}/:slug`, async ({ request }) => {
+      requests.push(request);
+      await until;
+      return HttpResponse.json(answer.body, { status: answer.status });
     }),
 
   /** Answers requests to reorder the categories with `answer`; `requests` collects each request. */

@@ -2,6 +2,7 @@ import type { Clock } from '../../shared-kernel/clock';
 import type { Locale } from '../../shared-kernel/locale';
 import type { LocalizedText } from '../../shared-kernel/localized-text';
 import { yen } from '../../shared-kernel/money';
+import type { StartUnitOfWork } from '../../shared-kernel/unit-of-work';
 import type { CategoryRepository } from '../domain/category';
 import {
   byLatestChange,
@@ -22,7 +23,19 @@ import type { VersionedSlug } from '../domain/versioned-slug';
 import { adminProduct, adminProductSummary, type AdminProduct, type AdminProductSummary } from './admin-catalog-views';
 import type { CatalogChange, RuleViolation } from './catalog-changes';
 
-type Deps = { products: ProductRepository; categories: CategoryRepository; clock: Clock };
+type Deps = {
+  products: ProductRepository;
+  categories: CategoryRepository;
+  startUnitOfWork: StartUnitOfWork;
+  clock: Clock;
+};
+
+/**
+ * How many times creating a product reads the catalog again and retries when
+ * the slug or the category changed meanwhile, or another product was being put
+ * into the same category.
+ */
+const ATTEMPTS = 3;
 
 /**
  * What the owner enters for a product, already checked for form (the
@@ -78,24 +91,31 @@ export function getAdminProduct(deps: Pick<Deps, 'products'>): GetAdminProduct {
   };
 }
 
-export type CreateProduct = (command: { slug: string; input: ProductInput }) => Promise<CatalogChange<AdminProduct, 'invalid'>>;
+export type CreateProduct = (command: {
+  slug: string;
+  input: ProductInput;
+}) => Promise<CatalogChange<AdminProduct, 'invalid' | 'stale'>>;
 
 /** Use case: the owner creates a product. It starts as a draft, which customers do not see. */
 export function createProduct(deps: Deps): CreateProduct {
   return async ({ slug, input }) => {
-    const [products, categories] = await Promise.all([deps.products.all(), deps.categories.listInDisplayOrder()]);
-    const violations = [
-      ...(products.some((product) => product.slug === slug) ? [{ path: 'slug', rule: 'slug_taken' } as const] : []),
-      ...contentViolations(input, { otherProducts: products, categorySlugs: categories.map((c) => c.slug) }),
-    ];
-    if (violations.length > 0) return { outcome: 'invalid', violations };
+    // Another owner may take the slug or delete the category after the catalog
+    // is read: the write is refused then, and the next attempt says why.
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+      const [products, categories] = await Promise.all([deps.products.all(), deps.categories.listInDisplayOrder()]);
+      const violations = [
+        ...(products.some((product) => product.slug === slug) ? [{ path: 'slug', rule: 'slug_taken' } as const] : []),
+        ...contentViolations(input, { otherProducts: products, categorySlugs: categories.map((c) => c.slug) }),
+      ];
+      if (violations.length > 0) return { outcome: 'invalid', violations };
 
-    const product = newProduct(slug, productContent(input), deps.clock.now());
-    // Another owner may have taken the slug since the catalog was read.
-    if ((await deps.products.add(product)) === 'slug_taken') {
-      return { outcome: 'invalid', violations: [{ path: 'slug', rule: 'slug_taken' }] };
+      const product = newProduct(slug, productContent(input), deps.clock.now());
+      const unit = deps.startUnitOfWork();
+      deps.products.addIn(unit, product);
+      if (product.categorySlug !== undefined) deps.categories.addProductIn(unit, product.categorySlug);
+      if ((await unit.commit()) === 'committed') return { outcome: 'changed', changed: adminProduct(product) };
     }
-    return { outcome: 'changed', changed: adminProduct(product) };
+    return { outcome: 'stale' };
   };
 }
 
@@ -107,18 +127,29 @@ export type EditProduct = (command: { product: VersionedSlug; input: ProductInpu
  * and status stay as they are.
  */
 export function editProduct(deps: Deps): EditProduct {
-  return ({ product: seen, input }) =>
-    changeFrom(deps, seen, async (product) => {
-      const [products, categories] = await Promise.all([deps.products.all(), deps.categories.listInDisplayOrder()]);
-      const violations = contentViolations(input, {
-        otherProducts: products.filter((other) => other.slug !== seen.slug),
-        categorySlugs: categories.map((category) => category.slug),
-      });
-      const revised = reviseProduct(product, productContent(input), deps.clock.now());
-      if (Array.isArray(revised)) violations.push(...revised.map(revisionViolation));
-      if (violations.length > 0 || Array.isArray(revised)) return { outcome: 'invalid', violations };
-      return revised;
-    });
+  return ({ product: seen, input }) => {
+    // The category the product is moved into, if the edit moves it into one.
+    let joined: string | undefined;
+    return changeFrom(
+      deps,
+      seen,
+      async (product) => {
+        const [products, categories] = await Promise.all([deps.products.all(), deps.categories.listInDisplayOrder()]);
+        const violations = contentViolations(input, {
+          otherProducts: products.filter((other) => other.slug !== seen.slug),
+          categorySlugs: categories.map((category) => category.slug),
+        });
+        const revised = reviseProduct(product, productContent(input), deps.clock.now());
+        if (Array.isArray(revised)) violations.push(...revised.map(revisionViolation));
+        if (violations.length > 0 || Array.isArray(revised)) return { outcome: 'invalid', violations };
+        if (revised.categorySlug !== product.categorySlug) joined = revised.categorySlug;
+        return revised;
+      },
+      {
+        save: (revised) => (joined === undefined ? saveProduct(deps, revised) : saveIntoCategory(deps, revised, joined)),
+      },
+    );
+  };
 }
 
 export type ChangeProductStatus = (command: { product: VersionedSlug; change: StatusChange }) => Promise<ProductChange>;
@@ -135,7 +166,7 @@ export function changeProductStatus(deps: Deps): ChangeProductStatus {
       deps,
       product,
       (product) => changeStatus(product, change, deps.clock.now()) ?? { outcome: 'invalid_status_transition' },
-      (product) => leavesStatusAsIs(product, change),
+      { leavesAsIs: (product) => leavesStatusAsIs(product, change) },
     );
 }
 
@@ -143,13 +174,20 @@ export function changeProductStatus(deps: Deps): ChangeProductStatus {
  * Applies `change` to the product the owner saw and saves it, if the owner
  * made it from the stored version: checked when the product is read, and
  * again when it is written, in case someone changed it in between. If
- * `leavesAsIs` the product, it succeeds without saving anything.
+ * `leavesAsIs` the product, it succeeds without saving anything. `save`
+ * writes the changed product where the product's item alone is not enough.
  */
 async function changeFrom(
   deps: Pick<Deps, 'products'>,
   { slug, version }: VersionedSlug,
   change: (product: Product) => Promise<Product | ProductChange> | Product | ProductChange,
-  leavesAsIs: (product: Product) => boolean = () => false,
+  {
+    leavesAsIs = () => false,
+    save = (changed) => saveProduct(deps, changed),
+  }: {
+    leavesAsIs?: (product: Product) => boolean;
+    save?: (changed: Product) => Promise<ProductChange>;
+  } = {},
 ): Promise<ProductChange> {
   const product = await deps.products.bySlug(slug);
   if (!product) return { outcome: 'not_found' };
@@ -157,9 +195,30 @@ async function changeFrom(
   if (product.version !== version) return { outcome: 'stale' };
 
   const changed = await change(product);
-  if ('outcome' in changed) return changed;
-  const saved = await deps.products.update(changed);
+  return 'outcome' in changed ? changed : save(changed);
+}
+
+async function saveProduct(deps: Pick<Deps, 'products'>, product: Product): Promise<ProductChange> {
+  const saved = await deps.products.update(product);
   return saved === 'stale' ? { outcome: 'stale' } : { outcome: 'changed', changed: adminProduct(saved) };
+}
+
+/** Saves a product moved into the category `slug`, which must still be there when it is written. */
+async function saveIntoCategory(
+  deps: Pick<Deps, 'products' | 'categories' | 'startUnitOfWork'>,
+  product: Product,
+  slug: string,
+): Promise<ProductChange> {
+  const unit = deps.startUnitOfWork();
+  deps.products.updateIn(unit, product);
+  deps.categories.addProductIn(unit, slug);
+  if ((await unit.commit()) === 'committed') {
+    return { outcome: 'changed', changed: adminProduct({ ...product, version: product.version + 1 }) };
+  }
+  const categories = await deps.categories.listInDisplayOrder();
+  return categories.some((category) => category.slug === slug)
+    ? { outcome: 'stale' }
+    : { outcome: 'invalid', violations: [{ path: 'categorySlug', rule: 'unknown_category' }] };
 }
 
 /** What in `input` breaks the catalog's rules, given every other product and the categories there are. */
