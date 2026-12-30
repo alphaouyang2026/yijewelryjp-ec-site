@@ -1,0 +1,65 @@
+.track {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.slide {
+  display: flex;
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+/* The message and the introduction keep the line breaks they are written with. */
+.title {
+  font-family: var(--font-heading);
+  font-size: var(--text-display);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--tracking-display);
+  white-space: pre-line;
+}
+
+.intro {
+  white-space: pre-line;
+}
+
+/* Below the slides: a mark for each, and the button that stops them. */
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+/* A thin line in a tap target. */
+.mark {
+  display: flex;
+  align-items: center;
+  width: var(--slide-dot-width);
+  height: var(--tap-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.mark::before {
+  content: '';
+  width: 100%;
+  height: var(--slide-dot-height);
+  background: var(--color-hairline);
+}
+
+.mark:hover::before {
+  background: var(--color-graphite);
+}
+
+.mark[aria-current]::before {
+  background: var(--color-onyx);
+}

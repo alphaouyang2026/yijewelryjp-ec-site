@@ -28,7 +28,7 @@ export function AdminHeader({ owner }: { owner?: AdminHeaderOwner }) {
       <div className={styles.inner}>
         <LocalizedLink to={paths.admin} className={styles.brand}>
           <span className={styles.brandName}>{BRAND_NAME}</span>
-          <Label ground="light">{text.label}</Label>
+          <Label ground="light" size="small">{text.label}</Label>
         </LocalizedLink>
         <div className={styles.tools}>
           {owner && (
@@ -36,7 +36,7 @@ export function AdminHeader({ owner }: { owner?: AdminHeaderOwner }) {
               <span className={styles.ownerLabel}>{text.signedInAs}</span> <span>{owner.email}</span>
             </p>
           )}
-          <LocaleSwitcher ground="light" />
+          <LocaleSwitcher />
           {owner && (
             <Button variant="secondary" onClick={owner.onSignOut} disabled={owner.signingOut}>
               {text.signOut}

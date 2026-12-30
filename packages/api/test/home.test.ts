@@ -67,6 +67,7 @@ describe('with categories and products in the catalog', () => {
       },
       { slug: 'gold-bangle', name: { ja: 'ゴールドバングル' }, listedAt: new Date('2026-09-04T10:00:00+09:00') },
       { slug: 'silver-chain', name: { ja: 'シルバーチェーン' }, listedAt: new Date('2026-09-02T10:00:00+09:00') },
+      { slug: 'oldest-anklet', name: { ja: 'アンクレット' }, listedAt: new Date('2026-08-31T10:00:00+09:00') },
       { slug: 'draft-brooch', status: 'draft', featured: true },
       {
         slug: 'archived-bangle',
@@ -77,7 +78,7 @@ describe('with categories and products in the catalog', () => {
     ]);
   });
 
-  test('home data has the four newest listed products, newest first, and every category in the owner’s order', async () => {
+  test('home data has the five newest listed products, newest first, and every category in the owner’s order', async () => {
     const res = await api.client().api.home.$get({ query: { locale: 'ja' } });
 
     assert(res.ok);
@@ -87,6 +88,7 @@ describe('with categories and products in the catalog', () => {
       { slug: 'gold-bangle', name: 'ゴールドバングル', photo: null, priceYen: 10_000, priceVaries: false, stockStatus: 'in_stock' },
       { slug: 'pearl-earrings', name: 'パールピアス', photo: null, priceYen: 18_000, priceVaries: false, stockStatus: 'sold_out' },
       { slug: 'silver-chain', name: 'シルバーチェーン', photo: null, priceYen: 10_000, priceVaries: false, stockStatus: 'in_stock' },
+      { slug: 'moon-ring', name: '月のリング', photo: null, priceYen: 24_000, priceVaries: true, stockStatus: 'in_stock' },
     ]);
     expect(body.categories).toEqual([
       { slug: 'ring', name: 'リング' },
@@ -115,12 +117,12 @@ describe('with categories and products in the catalog', () => {
   test.each([
     {
       locale: 'zh' as const,
-      newArrivals: ['星星项链', 'ゴールドバングル', 'パールピアス', 'シルバーチェーン'],
+      newArrivals: ['星星项链', 'ゴールドバングル', 'パールピアス', 'シルバーチェーン', '月亮戒指'],
       categories: ['戒指', '项链', 'ピアス'],
     },
     {
       locale: 'en' as const,
-      newArrivals: ['Star Necklace', 'ゴールドバングル', 'パールピアス', 'シルバーチェーン'],
+      newArrivals: ['Star Necklace', 'ゴールドバングル', 'パールピアス', 'シルバーチェーン', 'Moon Ring'],
       categories: ['Rings', 'Necklaces', 'ピアス'],
     },
   ])('home data in $locale has names in $locale, or in Japanese where that translation is missing or blank', async ({

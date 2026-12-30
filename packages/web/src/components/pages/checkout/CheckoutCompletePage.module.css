@@ -1,9 +1,49 @@
-.page {
+/* The picture beside the thanks, on mist; stacked on phones. */
+.thanks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--split-column-width), 100%), 1fr));
+  background: var(--color-mist);
+}
+
+.picture {
+  position: relative;
+  min-height: var(--split-picture-min-height);
+}
+
+.copy {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-4);
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: var(--section-spacing) var(--gutter);
+  justify-content: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-5) clamp(var(--gutter), 6vw, var(--space-9));
+}
+
+.copy > dl {
+  align-self: stretch;
+}
+
+.title {
+  font-family: var(--font-heading);
+  font-size: var(--text-feature-title);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  letter-spacing: var(--tracking-display);
+}
+
+.message {
+  color: var(--color-graphite);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-1) * 1.5);
+}
+
+@media (min-width: 768px) {
+  .copy {
+    min-height: var(--message-min-height);
+  }
 }

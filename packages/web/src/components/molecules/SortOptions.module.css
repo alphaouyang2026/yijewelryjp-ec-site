@@ -1,6 +1,5 @@
 .options {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   column-gap: var(--space-3);
 }

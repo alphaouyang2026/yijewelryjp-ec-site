@@ -7,15 +7,17 @@
 
 .heading {
   font-family: var(--font-heading);
-  font-size: var(--text-product-name);
+  font-size: var(--text-subheading);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: var(--tracking-body);
 }
 
 .lines {
   display: flex;
   flex-direction: column;
+  padding-top: var(--space-2);
+  border-top: var(--line-width) solid var(--color-hairline);
   font-style: normal;
 }
 

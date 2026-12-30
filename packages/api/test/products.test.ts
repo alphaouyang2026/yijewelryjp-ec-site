@@ -162,6 +162,8 @@ describe('product detail', () => {
           { sku: 'moon-ring-13', label: '13号', priceYen: 25_000, stockStatus: 'sold_out' },
         ],
       },
+      // The related products have their own tests, below.
+      related: expect.any(Array),
       categories: categoryEntries,
     });
   });
@@ -206,5 +208,50 @@ describe('product detail', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'not_found' });
+  });
+});
+
+describe('the related products on a product’s page', () => {
+  const api = useTestApi();
+
+  const listedOn = (day: number) => new Date(`2026-09-0${day}T10:00:00+09:00`);
+
+  beforeAll(async () => {
+    await api.seed.catalog.categories(categories);
+    await api.seed.catalog.products([
+      { slug: 'ring-1', categorySlug: 'ring', name: { ja: 'リング1', en: 'Ring 1' }, listedAt: listedOn(1), variants: [{ priceYen: 9_000 }] },
+      { slug: 'ring-2', categorySlug: 'ring', listedAt: listedOn(2) },
+      { slug: 'ring-3', categorySlug: 'ring', listedAt: listedOn(3) },
+      { slug: 'necklace-4', categorySlug: 'necklace', listedAt: listedOn(4) },
+      { slug: 'necklace-5', categorySlug: 'necklace', listedAt: listedOn(5) },
+      { slug: 'uncategorized-6', listedAt: listedOn(6) },
+      { slug: 'draft-ring', categorySlug: 'ring', status: 'draft' },
+      { slug: 'archived-ring', categorySlug: 'ring', status: 'archived', listedAt: listedOn(7) },
+    ]);
+  });
+
+  const relatedTo = async (slug: string, locale: 'ja' | 'en' = 'ja') => {
+    const res = await api.client().api.products[':slug'].$get({ param: { slug }, query: { locale } });
+    assert(res.ok);
+    return (await res.json()).related;
+  };
+
+  test('are up to four other listed ones: its category’s first, then the rest, each newest first', async () => {
+    expect((await relatedTo('ring-2')).map(({ slug }) => slug)).toEqual(['ring-3', 'ring-1', 'uncategorized-6', 'necklace-5']);
+  });
+
+  test('are the newest others for a product without a category', async () => {
+    expect((await relatedTo('uncategorized-6')).map(({ slug }) => slug)).toEqual(['necklace-5', 'necklace-4', 'ring-3', 'ring-2']);
+  });
+
+  test('are shown as the product list shows them, in the locale asked for', async () => {
+    expect((await relatedTo('ring-2', 'en'))[1]).toEqual({
+      slug: 'ring-1',
+      name: 'Ring 1',
+      photo: null,
+      priceYen: 9_000,
+      priceVaries: false,
+      stockStatus: 'in_stock',
+    });
   });
 });

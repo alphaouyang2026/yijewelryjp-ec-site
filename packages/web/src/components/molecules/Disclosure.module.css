@@ -1,0 +1,35 @@
+.disclosure {
+  border-top: var(--line-width) solid var(--color-hairline);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--space-7);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  list-style: none;
+}
+
+.title::-webkit-details-marker {
+  display: none;
+}
+
+.icon {
+  transition: transform var(--transition-duration);
+}
+
+.disclosure[open] .icon {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon {
+    transition: none;
+  }
+}
+
+.content {
+  padding-bottom: var(--space-2);
+}

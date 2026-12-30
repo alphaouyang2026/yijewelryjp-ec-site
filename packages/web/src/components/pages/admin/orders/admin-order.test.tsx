@@ -76,7 +76,7 @@ test('an order’s page shows its status, the customer’s contact details, its 
     ['電話番号', '+819012345678'],
   ]);
   expect(within(screen.getByRole('table')).getByText('月のリング')).toBeInTheDocument();
-  expect(screen.getByText('¥18,800（うち消費税 ¥1,709）')).toBeInTheDocument();
+  expect(screen.getByText('合計').nextElementSibling).toHaveTextContent('¥18,800（うち消費税 ¥1,709）');
   expect(screen.getByText('渋谷区神宮前1-2-3', { exact: false })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '注文一覧へ' })).toHaveAttribute('href', '/admin/orders');
   expect(requests.map((url) => Object.fromEntries(url.searchParams))).toEqual([{ locale: 'ja' }]);

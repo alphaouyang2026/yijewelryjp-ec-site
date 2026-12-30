@@ -1,42 +1,86 @@
 .info {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: var(--space-3);
   min-width: 0;
 }
 
 .name {
+  margin-bottom: calc(var(--space-2) * -1); /* the price belongs to it */
   font-family: var(--font-heading);
-  font-size: var(--text-heading-product);
+  font-size: var(--text-feature-title);
   font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
-  letter-spacing: var(--tracking-caption);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--tracking-display);
 }
 
 .description {
   white-space: pre-line;
 }
 
-/* The quantity beside the add-to-cart button, which takes the rest of the column. */
+/* The quantity beside the add-to-cart button, which takes the rest of the column; how adding went above them. */
 .purchase {
   display: flex;
-  align-self: stretch;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
+  gap: calc(var(--space-1) * 1.5);
 }
 
 .addToCart {
   flex: 1 1 var(--add-to-cart-min-width);
 }
 
-/* The notice spans the column too. */
 .notice {
-  align-self: stretch;
+  flex-basis: 100%;
 }
 
-/* The details span the column, not just their content. */
-.info > dl {
-  align-self: stretch;
+.notice > * {
+  margin-bottom: 0;
+}
+
+.freeShipping {
+  padding: calc(var(--space-1) * 1.5) var(--space-2);
+  background: var(--color-mist);
+  font-size: var(--text-nav);
+}
+
+.more {
+  border-bottom: var(--line-width) solid var(--color-hairline);
+}
+
+.more dl {
+  border-bottom: 0;
+}
+
+.shipping {
+  color: var(--color-graphite);
+  font-size: var(--text-nav);
+}
+
+/* Phones: the purchase stays at the bottom of the screen; the page ends above it. */
+@media (max-width: 767px) {
+  .purchase {
+    position: fixed;
+    z-index: 1;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: calc(var(--space-1) * 1.5) var(--gutter);
+    padding-bottom: max(calc(var(--space-1) * 1.5), env(safe-area-inset-bottom));
+    border-top: var(--line-width) solid var(--color-hairline);
+    background: var(--color-porcelain);
+  }
+
+  .addToCart {
+    flex-basis: 0;
+    padding: 0 var(--space-1);
+  }
+
+  body:has(.purchase) {
+    padding-bottom: var(--purchase-bar-height);
+    background: var(--color-onyx);
+  }
+
+  body:has(.purchase) main {
+    background: var(--color-porcelain);
+  }
 }

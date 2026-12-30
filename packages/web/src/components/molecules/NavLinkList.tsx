@@ -9,8 +9,9 @@ export type NavLinkItem = { to: PagePath; text: string };
 const LINK_VARIANT = { header: 'nav', footer: 'caption' } as const;
 
 /**
- * The entries as a list of links on a dark ground, in order: a centred,
- * wrapping row for the header or a column for the footer.
+ * The entries as a list of links, in order: a row for the header, on a
+ * light ground (one line on phones, wider than its box if need be), or a
+ * column for the footer, on a dark one.
  */
 export function NavLinkList({ links, variant }: { links: NavLinkItem[]; variant: 'header' | 'footer' }) {
   return (

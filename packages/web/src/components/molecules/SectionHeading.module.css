@@ -1,15 +1,19 @@
+/* The title with the English label after it, on the title's line. */
 .heading {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  text-align: center;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
 }
 
 .title {
   font-family: var(--font-heading);
-  font-size: var(--text-section-title);
+  font-size: var(--text-page-title);
   font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
-  letter-spacing: var(--tracking-heading);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--tracking-display);
+}
+
+.dark .title {
+  color: var(--color-porcelain);
 }

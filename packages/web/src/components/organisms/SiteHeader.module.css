@@ -1,54 +1,86 @@
+/* Phones and tablets: locales, logo and cart in a row, equal side columns keeping the logo centred; the categories below, scrolled sideways. */
 .header {
-  background: var(--color-onyx);
-  border-bottom: var(--line-width) solid var(--color-bronze-line);
-}
-
-/* Locale switcher on the left, logo centred, cart on the right; equal side columns keep the logo centred. */
-.top {
   display: grid;
+  grid-template-areas:
+    'locales logo cart'
+    'nav nav nav';
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: var(--space-3) var(--gutter) 0;
-}
-
-.localeSwitcher {
-  grid-column: 1;
-  justify-self: start;
-}
-
-.logoLink {
-  grid-column: 2;
-  display: block;
-}
-
-.cart {
-  position: relative;
-  grid-column: 3;
-  justify-self: end;
-}
-
-/* The cart's item count: a small gold badge at the bag's top right. */
-.cartCount {
-  position: absolute;
-  top: var(--cart-count-offset);
-  right: var(--cart-count-offset);
-  min-width: var(--cart-count-size);
-  height: var(--cart-count-size);
-  padding: 0 var(--cart-count-padding);
-  border-radius: calc(var(--cart-count-size) / 2);
-  background: var(--color-brand-gold);
-  color: var(--color-onyx);
-  font-size: var(--text-caption-small);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--cart-count-size);
-  letter-spacing: 0;
-  text-align: center;
+  border-bottom: var(--line-width) solid var(--color-hairline);
+  background: var(--color-porcelain);
 }
 
 .nav {
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: var(--space-2) var(--gutter) var(--space-1);
+  grid-area: nav;
+  margin-top: var(--space-1);
+  padding: 0 var(--gutter);
+  border-top: var(--line-width) solid var(--color-hairline);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.logoLink {
+  grid-area: logo;
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.tools {
+  display: contents;
+}
+
+.localeSwitcher {
+  grid-area: locales;
+  padding-left: calc(var(--gutter) - var(--space-1));
+}
+
+.cart {
+  grid-area: cart;
+  justify-self: end;
+  gap: calc(var(--space-1) / 2);
+  margin-right: var(--space-1);
+}
+
+/* How many the cart holds, in gold figures beside the bag. */
+.cartCount {
+  color: var(--color-deep-gold);
+  font-family: var(--font-latin);
+  font-size: var(--text-price);
+  font-variant-numeric: lining-nums;
+  line-height: 1;
+}
+
+/* Desktop, where they fit: one row, the categories on the left, locales and cart on the right. */
+@media (min-width: 1280px) {
+  .header {
+    grid-template-areas: 'nav logo tools';
+    column-gap: var(--space-3);
+    padding: calc(var(--space-1) * 1.5) max(var(--gutter), calc((100% - var(--content-max-width)) / 2 + var(--gutter)));
+  }
+
+  .nav {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .logoLink {
+    margin: 0;
+  }
+
+  .tools {
+    grid-area: tools;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .localeSwitcher {
+    padding: 0;
+  }
+
+  .cart {
+    margin: 0;
+  }
 }

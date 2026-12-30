@@ -1,29 +1,49 @@
-import { useId } from 'react';
 import type { Category } from '../../api';
 import { useMessages } from '../../i18n/useMessages';
 import { paths } from '../../paths';
+import { categoryPicture } from '../../pictures';
+import { Label } from '../atoms/Label';
 import { LocalizedLink } from '../atoms/LocalizedLink';
-import { PhotoPlaceholder } from '../atoms/PhotoPlaceholder';
-import { SectionHeading } from '../molecules/SectionHeading';
+import { Picture } from '../atoms/Picture';
 import styles from './CategoryGrid.module.css';
 
-/** The categories as a grid of links to their product lists (light area). */
+/** The categories side by side, light and dark pictures in turn, each linking to its product list. */
 export function CategoryGrid({ categories }: { categories: Category[] }) {
   const text = useMessages().home;
-  const titleId = useId();
 
   return (
-    <section aria-labelledby={titleId} className={styles.section}>
-      <SectionHeading id={titleId} label={text.categoriesLabel} title={text.categoriesTitle} />
+    <section aria-label={text.categoriesTitle}>
       <ul className={styles.grid}>
-        {categories.map((category) => (
-          <li key={category.slug}>
-            <LocalizedLink to={paths.category(category.slug)} variant="card">
-              <PhotoPlaceholder shape="category" />
-              <span className={styles.name}>{category.name}</span>
-            </LocalizedLink>
-          </li>
-        ))}
+        {categories.map((category) => {
+          const picture = categoryPicture(category.slug);
+          const ground = picture?.ground ?? 'light';
+          return (
+            <li key={category.slug} className={styles.compartment}>
+              <LocalizedLink to={paths.category(category.slug)} className={[styles.link, styles[ground]].join(' ')}>
+                {picture && <Picture src={picture.src} />}
+                <div className={styles.text}>
+                  {picture?.label === category.name ? (
+                    <Label ground={ground} size="large">
+                      {category.name}
+                    </Label>
+                  ) : (
+                    <>
+                      {/* Decorative: the name below says the same. */}
+                      {picture && (
+                        <div aria-hidden="true">
+                          <Label ground={ground} size="large">
+                            {picture.label}
+                          </Label>
+                        </div>
+                      )}
+                      <span className={styles.name}>{category.name}</span>
+                    </>
+                  )}
+                </div>
+              </LocalizedLink>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

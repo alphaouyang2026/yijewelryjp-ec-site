@@ -58,7 +58,10 @@ export function OrderLines({ order }: { order: OrderPage }) {
         </div>
         <div className={[styles.row, styles.total].join(' ')}>
           <dt>{text.total}</dt>
-          <dd>{text.totalWithTax(formatYen(order.totalYen), formatYen(order.taxIncludedYen))}</dd>
+          <dd>
+            <span className={styles.totalAmount}>{formatYen(order.totalYen)}</span>
+            <span className={styles.tax}>{text.taxIncluded(formatYen(order.taxIncludedYen))}</span>
+          </dd>
         </div>
       </dl>
     </section>

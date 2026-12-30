@@ -7,10 +7,10 @@
 
 .heading {
   font-family: var(--font-heading);
-  font-size: var(--text-product-name);
+  font-size: var(--text-subheading);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: var(--tracking-body);
 }
 
 /* Lines between hairlines; the figures right-aligned, so they line up. */
@@ -30,7 +30,7 @@
 }
 
 .table td {
-  padding: var(--space-2) var(--space-1);
+  padding: var(--space-3) var(--space-1);
   vertical-align: top;
   border-bottom: var(--line-width) solid var(--color-hairline);
 }
@@ -47,15 +47,26 @@
 
 .table .number {
   font-family: var(--font-latin);
+  font-size: var(--text-price);
+  font-variant-numeric: lining-nums;
   text-align: right;
   white-space: nowrap;
+}
+
+/* The headings over them, in words. */
+.table th.number {
+  font-family: inherit;
+  font-size: var(--text-caption);
+  text-align: right;
 }
 
 .name {
   display: block;
   font-family: var(--font-heading);
+  font-size: var(--text-product-name);
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
-  letter-spacing: var(--tracking-caption);
+  letter-spacing: var(--tracking-body);
 }
 
 .variant {
@@ -66,14 +77,14 @@
   line-height: var(--line-height-tight);
 }
 
-/* The amounts on a mist block, the total set apart by a hairline, as in the cart. */
+/* The amounts under the lines' own, the total set apart by a line. */
 .amounts {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  margin: 0;
-  padding: var(--space-3);
-  background: var(--color-mist);
+  width: 100%;
+  max-width: var(--order-amounts-width);
+  margin: 0 0 0 auto;
 }
 
 .row {
@@ -84,14 +95,40 @@
   gap: var(--space-2);
 }
 
+.row dt {
+  color: var(--color-graphite);
+}
+
 .row dd {
   margin: 0;
   font-family: var(--font-latin);
+  font-size: var(--text-price);
+  font-variant-numeric: lining-nums;
 }
 
 .total {
   margin-top: var(--space-1);
   padding-top: var(--space-2);
-  border-top: var(--line-width) solid var(--color-hairline);
+  border-top: var(--line-width) solid var(--color-onyx);
+}
+
+.total dt {
+  color: inherit;
+}
+
+.total dd {
+  text-align: right;
+}
+
+.totalAmount {
+  display: block;
+  font-size: var(--text-price-detail);
   font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+}
+
+.tax {
+  color: var(--color-graphite);
+  font-family: var(--font-body);
+  font-size: var(--text-caption);
 }

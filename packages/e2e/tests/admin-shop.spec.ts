@@ -112,7 +112,7 @@ test('the owner sets the shipping fee and the legal notice: the shop and the che
   await owner.expectDone('保存しました。');
 
   await customer.addToCart('ring');
-  await expect(customer.page.getByText('¥18,000以上のご購入で、国内送料無料')).toBeVisible();
+  await expect(customer.page.getByText('¥18,000以上のご購入で、国内送料無料', { exact: true })).toBeVisible();
   await expect(customer.page.getByRole('contentinfo')).toContainText('contact@yijewelry.test');
   await customer.checkOut();
   await expect(customer.page.getByText('Total')).toHaveText('Total ¥9,650');

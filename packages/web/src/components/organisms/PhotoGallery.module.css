@@ -1,15 +1,34 @@
-.gallery {
+/* Phones: a strip swiped sideways, one photo at a time, the next one peeking in. */
+.photos {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-/* Thumbnails in a row under the photo, wrapping on phones. */
-.thumbnails {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--thumbnail-min-width), 1fr));
-  gap: var(--space-1);
+  gap: var(--photo-grid-gap);
   margin: 0;
   padding: 0;
   list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.photo {
+  flex: 0 0 var(--photo-strip-width);
+  scroll-snap-align: start;
+}
+
+.photo:only-child {
+  flex-basis: 100%;
+}
+
+/* Desktop: the first photo across both columns, and so is a last one that would leave a gap beside it. */
+@media (min-width: 1024px) {
+  .photos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+
+  .photo:first-child,
+  .photo:last-child:nth-child(even) {
+    grid-column: 1 / -1;
+  }
 }

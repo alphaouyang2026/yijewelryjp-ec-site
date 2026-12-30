@@ -1,17 +1,43 @@
-/* Photo beside information on desktop; stacked on phones. */
+/* The photos to the page's edge, the information beside them, staying in view as they scroll; stacked on phones. */
 .page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
-  max-width: var(--content-max-width);
+  max-width: calc(var(--content-max-width) + 2 * var(--gutter));
   margin: 0 auto;
-  padding: var(--section-spacing) var(--gutter);
 }
 
-@media (min-width: 768px) {
+.information {
+  padding: var(--space-3) var(--gutter) var(--space-7);
+}
+
+@media (min-width: 1024px) {
   .page {
-    grid-template-columns: minmax(0, var(--product-photo-max-width)) minmax(0, 1fr);
-    gap: var(--space-9);
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--purchase-column-width));
+    column-gap: var(--space-7);
     align-items: start;
+    padding-right: var(--gutter);
   }
+
+  .information {
+    position: sticky;
+    top: 0;
+    padding: var(--space-5) 0 var(--space-9);
+  }
+}
+
+.related {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: var(--space-7) var(--gutter) var(--section-spacing);
+}
+
+.relatedTitle {
+  font-family: var(--font-heading);
+  font-size: var(--text-feature-title);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--tracking-display);
 }

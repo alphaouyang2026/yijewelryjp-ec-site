@@ -4,14 +4,48 @@
 
 .badge {
   position: absolute;
-  top: var(--space-1);
-  left: var(--space-1);
+  top: calc(var(--space-1) * 1.5);
+  left: calc(var(--space-1) * 1.5);
 }
 
 .name {
   font-family: var(--font-heading);
   font-size: var(--text-product-name);
-  font-weight: normal;
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
   letter-spacing: var(--tracking-body);
+}
+
+.large {
+  height: 100%;
+}
+
+/* The photo never decides how tall a large card is: the cards beside it do, or its own ratio on phones. */
+.large .photo {
+  flex: 1 1 auto;
+  aspect-ratio: 1 / 1;
+}
+
+.large .photo > img,
+.large .photo > div {
+  position: absolute;
+  inset: 0;
+}
+
+@media (min-width: 1024px) {
+  .large .photo {
+    aspect-ratio: auto;
+  }
+
+  .large .text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: var(--space-2);
+  }
+
+  .large .name {
+    font-size: calc(var(--text-product-name) * 1.375);
+  }
 }

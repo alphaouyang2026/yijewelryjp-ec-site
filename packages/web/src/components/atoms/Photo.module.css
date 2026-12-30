@@ -1,5 +1,6 @@
-/* A photo in its ratio (spec #1), on linen in light areas and charcoal in dark ones while it loads. */
+/* A photo in its shape, on linen while it loads. */
 .photo {
+  background: var(--color-linen);
   display: block;
   width: 100%;
   object-fit: cover;
@@ -9,10 +10,11 @@
   aspect-ratio: var(--photo-ratio-product);
 }
 
-.light {
-  background: var(--color-linen);
+.square {
+  aspect-ratio: var(--photo-ratio-product-page);
 }
 
-.dark {
-  background: var(--color-charcoal);
+/* As tall as its box. */
+.fill {
+  height: 100%;
 }

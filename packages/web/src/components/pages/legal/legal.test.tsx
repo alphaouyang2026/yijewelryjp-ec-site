@@ -29,6 +29,9 @@ test('a policy page shows its text, asked for in the page’s locale, in the sto
   expect(screen.queryByRole('link', { name: '日本語版を見る' })).not.toBeInTheDocument();
   expect(requests.map((url) => url.searchParams.get('locale'))).toEqual(['ja']);
   expect(linkTexts(screen.getByRole('navigation', { name: 'カテゴリー' }))).toEqual(['新作', 'リング']);
+  const guide = screen.getByRole('navigation', { name: 'ご利用案内' });
+  expect(linkTexts(guide)).toHaveLength(4);
+  expect(within(guide).getByRole('link', { current: 'page' })).toHaveTextContent('プライバシーポリシー');
 });
 
 test('a translated policy page says that the Japanese version prevails, and links to it', async () => {

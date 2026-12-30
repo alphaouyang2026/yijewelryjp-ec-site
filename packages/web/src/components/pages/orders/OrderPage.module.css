@@ -1,14 +1,95 @@
-.page {
+.band {
+  background: var(--color-mist);
+}
+
+.heading {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-5);
+  gap: var(--space-4);
   max-width: var(--content-max-width);
   margin: 0 auto;
-  padding: var(--section-spacing) var(--gutter);
+  padding: var(--space-5) var(--gutter);
+}
+
+/* The order's number, time and status: side by side, or as rows on phones. */
+.facts {
+  display: grid;
+  gap: calc(var(--space-1) / 2) var(--space-7);
+  margin: 0;
+}
+
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.facts dt {
+  color: var(--color-graphite);
+  font-size: var(--text-caption);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+/* The lines, then delivery and address, which on desktop sit beside them. */
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6) clamp(var(--space-6), 6vw, var(--space-15));
+  align-items: start;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--section-spacing);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.delivery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.title {
+  font-family: var(--font-heading);
+  font-size: var(--text-subheading);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  letter-spacing: var(--tracking-body);
 }
 
 .questions {
-  color: var(--color-graphite);
+  padding: var(--space-2);
+  background: var(--color-mist);
   font-size: var(--text-nav);
+}
+
+@media (min-width: 768px) {
+  .heading {
+    gap: var(--space-5);
+    padding: var(--space-8) var(--gutter);
+  }
+
+  .facts {
+    grid-auto-flow: column;
+    justify-content: start;
+  }
+
+  .facts > div {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) var(--order-side-width);
+    padding-top: var(--space-9);
+  }
 }

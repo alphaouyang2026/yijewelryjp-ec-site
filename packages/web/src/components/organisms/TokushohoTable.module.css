@@ -10,7 +10,7 @@
 
 .heading,
 .text {
-  padding: var(--space-2) var(--space-1);
+  padding: calc(var(--space-1) * 2.5) var(--space-1);
   text-align: left;
   vertical-align: top;
 }
@@ -18,7 +18,7 @@
 .heading {
   width: 30%;
   color: var(--color-graphite);
-  font-weight: var(--font-weight-medium);
+  font-weight: normal;
 }
 
 /* The owner's line breaks, as in an address, are kept. */

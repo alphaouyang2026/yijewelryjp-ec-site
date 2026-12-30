@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react';
-import { beforeEach, expect, test } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { emptyHomeData, mockApi } from '../../../test/api-mocks';
-import { linkHrefs, linkTexts } from '../../../test/queries';
+import { linkTexts } from '../../../test/queries';
 import { renderRoute } from '../../../test/render';
 import { server } from '../../../test/server';
 
@@ -9,11 +10,65 @@ beforeEach(() => {
   server.use(mockApi.home(emptyHomeData));
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 test('/ is the home page in Japanese', async () => {
   renderRoute('/');
 
   expect(await screen.findByRole('region', { name: '新作' })).toBeInTheDocument();
   expect(document.documentElement).toHaveAttribute('lang', 'ja');
+});
+
+const pictured = {
+  ...emptyHomeData,
+  categories: [
+    { slug: 'rings', name: 'リング' },
+    // One the owner added, for which the site has no picture: it gets no slide.
+    { slug: 'brooches', name: 'ブローチ' },
+    { slug: 'necklaces', name: 'ネックレス' },
+  ],
+};
+
+/** The link of the slide in view: the others are inert. */
+function slideLink() {
+  const slides = within(screen.getByRole('region', { name: 'メインビジュアル' })).getAllByRole('listitem', { hidden: true });
+  const inView = slides.filter((slide) => !slide.hasAttribute('inert'));
+  expect(inView).toHaveLength(1);
+  return within(inView[0]!).getByRole('link');
+}
+
+test('the main visual moves through the collection and the pictured categories by itself, and starts over', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  server.use(mockApi.home(pictured));
+  renderRoute('/');
+  await screen.findByRole('region', { name: 'メインビジュアル' });
+  await act(async () => {}); // The first slide's time has begun.
+
+  expect(slideLink()).toHaveAttribute('href', '/products');
+  act(() => vi.advanceTimersByTime(6_000));
+  expect(slideLink()).toHaveAttribute('href', '/categories/rings');
+  act(() => vi.advanceTimersByTime(6_000));
+  expect(slideLink()).toHaveAttribute('href', '/categories/necklaces');
+  act(() => vi.advanceTimersByTime(6_000));
+  expect(slideLink()).toHaveAttribute('href', '/products');
+});
+
+test('customers choose a slide by its mark, and stop the slides', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  server.use(mockApi.home(pictured));
+  renderRoute('/');
+
+  await user.click(await screen.findByRole('button', { name: '3枚目を表示' }));
+  expect(slideLink()).toHaveAttribute('href', '/categories/necklaces');
+  expect(screen.getByRole('button', { name: '3枚目を表示' })).toHaveAttribute('aria-current', 'true');
+
+  await user.click(screen.getByRole('button', { name: '自動再生を止める' }));
+  await user.unhover(screen.getByRole('button', { name: '自動再生を始める' }));
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(slideLink()).toHaveAttribute('href', '/categories/necklaces');
 });
 
 test('header shows the Y&I Jewelry logo, linking to the home page', async () => {
@@ -152,6 +207,8 @@ test('the categories are offered as links to their pages', async () => {
       categories: [
         { slug: 'rings', name: 'リング' },
         { slug: 'necklaces', name: 'ネックレス' },
+        // One the owner added, for which the site has no picture.
+        { slug: 'brooches', name: 'ブローチ' },
       ],
     }),
   );
@@ -159,8 +216,10 @@ test('the categories are offered as links to their pages', async () => {
   renderRoute('/');
 
   const categories = await screen.findByRole('region', { name: 'カテゴリーから探す' });
-  expect(linkTexts(categories)).toEqual(['リング', 'ネックレス']);
-  expect(linkHrefs(categories)).toEqual(['/categories/rings', '/categories/necklaces']);
+  expect(within(categories).getAllByRole('link')).toHaveLength(3);
+  expect(within(categories).getByRole('link', { name: 'リング' })).toHaveAttribute('href', '/categories/rings');
+  expect(within(categories).getByRole('link', { name: 'ネックレス' })).toHaveAttribute('href', '/categories/necklaces');
+  expect(within(categories).getByRole('link', { name: 'ブローチ' })).toHaveAttribute('href', '/categories/brooches');
 });
 
 test('announces the free shipping threshold above the header', async () => {
@@ -188,7 +247,7 @@ test('says so when shipping is always free', async () => {
   expect(await screen.findByText('国内送料無料')).toBeInTheDocument();
   expect(screen.getByText('国内送料は無料です。')).toBeInTheDocument();
   // Without a contact email, nothing offers one.
-  expect(screen.queryByText('CONTACT')).not.toBeInTheDocument();
+  expect(screen.queryByText('Contact')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'お問い合わせ' })).not.toBeInTheDocument();
 });
 
@@ -199,7 +258,7 @@ test('when the store settings cannot be read, the page still shows, without amou
 
   expect(await screen.findByText('日本国内にお届けします。送料はカートでご確認いただけます。')).toBeInTheDocument();
   expect(screen.queryByText(/国内送料無料/)).not.toBeInTheDocument();
-  expect(screen.queryByText('CONTACT')).not.toBeInTheDocument();
+  expect(screen.queryByText('Contact')).not.toBeInTheDocument();
 });
 
 test('header links to the cart', async () => {
