@@ -1,18 +1,18 @@
-/* The amounts on a mist block, the total set apart by a hairline. */
+/* The amounts on a mist block, the total set apart by a line. */
 .summary {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-3);
   background: var(--color-mist);
 }
 
 .heading {
   font-family: var(--font-heading);
-  font-size: var(--text-product-name);
+  font-size: var(--text-subheading);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: var(--tracking-body);
 }
 
 .amounts {
@@ -29,6 +29,10 @@
   gap: var(--space-2);
 }
 
+.row dt {
+  color: var(--color-graphite);
+}
+
 .row dd {
   margin: 0;
 }
@@ -37,6 +41,7 @@
   font-family: var(--font-latin);
   font-size: var(--text-price);
   font-weight: var(--font-weight-medium);
+  font-variant-numeric: lining-nums;
   line-height: var(--line-height-tight);
 }
 
@@ -48,7 +53,11 @@
 .total {
   margin-top: var(--space-1);
   padding-top: var(--space-2);
-  border-top: var(--line-width) solid var(--color-hairline);
+  border-top: var(--line-width) solid var(--color-onyx);
+}
+
+.total dt {
+  color: inherit;
 }
 
 .total .amount {
@@ -58,4 +67,10 @@
 .freeShipping {
   color: var(--color-deep-gold);
   font-size: var(--text-nav);
+}
+
+@media (min-width: 768px) {
+  .summary {
+    padding: var(--space-5);
+  }
 }

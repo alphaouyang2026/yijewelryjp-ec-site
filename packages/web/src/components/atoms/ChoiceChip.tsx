@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import styles from './ChoiceChip.module.css';
 
 /**
- * One choice of a group (a radio button), drawn as a chip: chosen ones get a
- * double onyx line, unavailable ones are struck through and cannot be chosen.
+ * One choice of a group (a radio button), drawn as a chip: chosen ones are
+ * onyx, unavailable ones are struck through and cannot be chosen.
  * `children` is the choice's text, which also names it.
  */
 export function ChoiceChip({

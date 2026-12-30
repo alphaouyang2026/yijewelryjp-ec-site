@@ -11,9 +11,9 @@ import styles from './SiteHeader.module.css';
 import { useCategoryLinks } from './useCategoryLinks';
 
 /**
- * The store's header: locale switcher, logo, the cart (with how many it
- * holds, once there are any; `cartQuantity` is null when that is not known)
- * and the category navigation.
+ * The store's header: the category navigation, the logo in the middle, the
+ * locale switcher and the cart (with how many it holds, once there are any;
+ * `cartQuantity` is null when that is not known).
  */
 export function SiteHeader({ categories, cartQuantity }: { categories: Category[]; cartQuantity: number | null }) {
   const text = useMessages().header;
@@ -22,11 +22,14 @@ export function SiteHeader({ categories, cartQuantity }: { categories: Category[
 
   return (
     <header className={styles.header}>
-      <div className={styles.top}>
+      <nav aria-label={text.categoriesNav} className={styles.nav}>
+        <NavLinkList links={categoryLinks} variant="header" />
+      </nav>
+      <LocalizedLink to={paths.home} className={styles.logoLink}>
+        <Logo alt={BRAND_NAME} size="header" />
+      </LocalizedLink>
+      <div className={styles.tools}>
         <LocaleSwitcher className={styles.localeSwitcher} />
-        <LocalizedLink to={paths.home} className={styles.logoLink}>
-          <Logo alt={BRAND_NAME} size="header" />
-        </LocalizedLink>
         <LocalizedLink
           to={paths.cart}
           aria-label={count > 0 ? text.cartWithCount(count) : text.cart}
@@ -41,9 +44,6 @@ export function SiteHeader({ categories, cartQuantity }: { categories: Category[
           )}
         </LocalizedLink>
       </div>
-      <nav aria-label={text.categoriesNav} className={styles.nav}>
-        <NavLinkList links={categoryLinks} variant="header" />
-      </nav>
     </header>
   );
 }

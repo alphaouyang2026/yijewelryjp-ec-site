@@ -27,6 +27,14 @@ p {
   margin: 0;
 }
 
+/* Lines of about the same length, broken between phrases where the browser can tell them. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+
 img,
 svg {
   display: block;

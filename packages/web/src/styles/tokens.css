@@ -4,11 +4,15 @@
  * through CSS Modules and never hard-code such values.
  */
 :root {
-  /* Colors. Dark areas: onyx ground with gold accents. Light areas: porcelain ground. */
+  /*
+   * Colors. The site is light: porcelain, with mist blocks. Depth comes from
+   * its pictures, light and charcoal ones in turn; onyx frames it (the
+   * announcement bar, the footer, primary buttons) and gold accents it.
+   */
   --color-onyx: #111111; /* dark-area ground, light-area primary button, body text */
   --color-brand-gold: #d4be72; /* from the logo; on dark grounds only */
   --color-deep-gold: #7a6630; /* gold text and icons on light grounds */
-  --color-charcoal: #1f1e1b; /* photo ground in dark areas */
+  --color-charcoal: #151311; /* the dark pictures' ground, and the text's beside them */
   --color-bronze-line: #4a3f28; /* dividers on dark grounds */
   --color-smoke: #b8b2a8; /* secondary text on dark grounds */
   --color-porcelain: #fafaf9; /* light-area ground */
@@ -27,24 +31,31 @@
   --font-weight-medium: 500; /* English labels, headings */
 
   /* Type scale */
-  --text-display: clamp(30px, 3.4vw, 50px);
-  --text-section-title: 30px;
-  --text-product-name: 15px;
+  --text-display: clamp(42px, 5vw, 72px); /* the home page's brand message */
+  --text-page-title: clamp(28px, 3.4vw, 48px); /* a store page's title, and the home page's sections */
+  --text-feature-title: clamp(28px, 3vw, 42px); /* titles beside a picture, product names on their pages */
+  --text-subheading: clamp(20px, 1.7vw, 24px); /* headings within a store page */
+  --text-section-title: 30px; /* the admin's page titles */
+  --text-product-name: 16px;
   --text-body: 14px;
   --text-nav: 13px;
   --text-caption: 12px;
   --text-caption-small: 11px;
-  --text-label: 14px;
+  --text-label: clamp(20px, 1.8vw, 26px); /* English labels, in italics */
+  --text-label-small: 20px;
+  --text-label-large: clamp(26px, 3.1vw, 44px);
   --text-price: 20px;
-  --text-price-detail: 28px;
+  --text-price-detail: 30px;
   --text-tax-note: 11px;
   --line-height-body: 2;
   --line-height-tight: 1.5; /* headings, one-line bars */
   --tracking-body: 0.06em;
   --tracking-caption: 0.08em; /* small text: footer links, tagline, fine print */
-  --tracking-heading: 0.12em; /* Japanese headings */
-  --tracking-nav: 0.16em; /* navigation, announcement bar */
-  --tracking-label: 0.34em; /* English labels */
+  --tracking-display: 0.04em; /* large headings */
+  --tracking-heading: 0.12em; /* the admin's headings */
+  --tracking-nav: 0.1em; /* navigation, announcement bar */
+  --tracking-button: 0.16em;
+  --tracking-label: 0.02em; /* English labels, prices */
 
   /* Spacing, on an 8px base: --space-N is N × 8px */
   --space-1: 8px;
@@ -59,56 +70,68 @@
   --space-15: 120px;
 
   /* Layout */
-  --content-max-width: 1200px;
-  --reading-max-width: 800px; /* pages of text: the policy pages and the tokushoho notice */
-  --gutter: var(--space-3);
+  --content-max-width: 1360px;
+  --admin-max-width: 1200px;
+  --reading-max-width: 900px; /* pages of text: the policy pages and the tokushoho notice */
+  --side-nav-width: 280px; /* links beside a page of text */
+  --gutter: clamp(var(--space-2), 3vw, var(--space-5));
   --section-spacing: var(--space-15);
   --tap-target: 44px;
-  --nav-gap: clamp(var(--space-2), 3vw, var(--space-5)); /* between navigation links */
-  --button-height: 52px;
+  --nav-gap: clamp(var(--space-2), 2vw, 28px); /* between navigation links */
+  --button-height: 54px;
   --line-width: 1px;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --icon-size: 22px;
   --icon-stroke-width: 1.2; /* in the icons' 24-unit grid */
   --logo-header: 88px;
-  --logo-footer: 96px;
-  --cart-count-size: 18px; /* the header's cart item count badge */
-  --cart-count-padding: 5px;
-  --cart-count-offset: 2px;
+  --logo-footer: 120px;
   --footer-brand-width: 260px; /* preferred widths; the footer columns wrap below them */
   --footer-column-width: 220px;
 
   /* Catalog */
   --photo-ratio-product: 4 / 5; /* product photos (spec #1) */
-  --photo-ratio-hero: 3 / 2;
-  --photo-ratio-category: 1 / 1;
-  --card-min-width: 160px; /* product and category grids: 4 columns on desktop, 2 on phones */
-  --grid-row-gap: var(--space-6);
+  --photo-ratio-product-page: 1 / 1; /* the photos on a product's own page */
+  --photo-ratio-category: 3 / 4;
+  --category-min-width: 240px; /* the home page's categories; 2 across on phones */
+  --grid-row-gap: var(--space-7);
   --grid-column-gap: clamp(var(--space-2), 2vw, var(--space-3));
   --choice-min-width: 64px; /* size choices */
   --choice-height: 48px;
   --badge-padding: 4px 10px;
-  --featured-photo-max-width: 520px;
-  --product-photo-max-width: 560px;
-  --thumbnail-min-width: 64px; /* the product page's photo thumbnails */
+  --photo-grid-gap: 4px; /* between the photos on a product's page */
+  --photo-strip-width: 88%; /* on phones the next photo peeks in, to show there are more */
+  --purchase-column-width: 460px; /* beside the photos on a product's page */
+  --purchase-bar-height: 80px; /* the add-to-cart bar at the bottom of phones */
   --add-to-cart-min-width: 200px; /* the product page's add-to-cart button, beside the quantity */
-  --hero-photo-min-height: 420px;
+  --hero-min-height: 700px;
+  --banner-min-height: 520px; /* the picture above a product list */
+  --hero-picture-height: 400px; /* on phones, with the text below the picture */
+  --banner-picture-height: 300px;
+  --slide-dot-width: 32px; /* the marks under the home page's slides */
+  --slide-dot-height: 2px;
+  --message-min-height: 640px; /* a page that only says something, over the main visual's picture */
+  --split-picture-min-height: 380px;
 
   /* Cart */
-  --cart-photo-width: 96px; /* a cart line's photo */
-  --cart-line-total-width: 120px;
-  --cart-summary-width: 340px; /* beside the lines on desktop; below them on phones */
+  --cart-photo-width: 168px; /* a cart line's photo */
+  --cart-summary-width: 440px; /* beside the lines on desktop; below them on phones */
   --notice-rule-width: 2px; /* the rule beside a cart line's notice */
   --unavailable-opacity: 0.5; /* the photo of a cart line that cannot be bought */
-  --text-heading-product: clamp(22px, 2.4vw, 28px); /* product page title */
   --hover-opacity: 0.85; /* buttons on hover */
-  --line-height-display: 1.6; /* the home page's brand message */
+  --transition-duration: 0.2s;
+  --line-height-display: 1.4; /* large headings */
   /* Preferred widths of side-by-side columns; they stack below them. */
-  --hero-copy-width: 380px;
-  --hero-photo-width: 520px;
-  --featured-column-width: 340px;
-  --service-min-width: 240px;
+  --hero-copy-width: 480px; /* also for text over the same picture on other pages */
+  --split-column-width: 560px; /* a picture beside its text */
+  --service-min-width: 280px;
+
+  /* Orders */
+  --order-side-width: 400px; /* delivery and address, beside the lines */
+  --order-amounts-width: 380px;
+  --order-steps-width: 860px;
+  --step-dot: 9px;
+  --step-dot-current: 16px;
 
   /* Admin forms. Preferred widths of side-by-side fields; they stack below them. */
   --localized-field-min-width: 200px; /* one locale of a text kept per locale */
@@ -134,6 +157,10 @@
     --gutter: var(--space-2);
     --section-spacing: var(--space-9);
     --logo-header: 72px;
-    --cart-photo-width: 80px;
+    --cart-photo-width: 104px;
+    --text-product-name: 14px;
+    --text-price: 18px;
+    --grid-row-gap: var(--space-4);
+    --grid-column-gap: 12px;
   }
 }

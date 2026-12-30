@@ -8,11 +8,18 @@
 .header {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   column-gap: var(--nav-gap);
 }
 
 .footer {
   display: flex;
   flex-direction: column;
+}
+
+/* Phones and tablets: one row, scrolled sideways. */
+@media (max-width: 1279px) {
+  .header {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
 }

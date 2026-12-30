@@ -8,6 +8,7 @@ import { useLocale } from '../../../i18n/useLocale';
 import { useMessages } from '../../../i18n/useMessages';
 import { paths } from '../../../paths';
 import { Button } from '../../atoms/Button';
+import { Icon } from '../../atoms/Icon';
 import { LocalizedLink } from '../../atoms/LocalizedLink';
 import { Notice } from '../../atoms/Notice';
 import { CartSummary } from '../../molecules/CartSummary';
@@ -44,7 +45,8 @@ const CHECKOUT_FAILED: ChangeProblem = { outcome: 'checkout_failed' };
 export function CartPage() {
   const { cart, categories } = useLoaderData<typeof cartLoader>();
   const locale = useLocale();
-  const text = useMessages().cart;
+  const messages = useMessages();
+  const text = messages.cart;
   const { busy, send } = useCartChange();
   const [problem, setProblem] = useState<ChangeProblem | null>(null);
   /** Set once the browser is on its way to the payment page. */
@@ -110,17 +112,24 @@ export function CartPage() {
           </div>
         ) : (
           <div className={styles.cart}>
-            <CartTable lines={cart.lines} busy={busy} onChangeQuantity={changeQuantity} onRemove={remove} />
+            <div className={styles.lines}>
+              <CartTable lines={cart.lines} busy={busy} onChangeQuantity={changeQuantity} onRemove={remove} />
+              <LocalizedLink to={paths.products} variant="more">
+                {messages.checkout.continueShopping}
+              </LocalizedLink>
+            </div>
             <div className={styles.summary}>
-              <CartSummary cart={cart} />
-              <Button
-                variant="primary"
-                className={styles.checkout}
-                disabled={busy || leaving || !cart.lines.some((line) => line.available)}
-                onClick={checkout}
-              >
-                {text.checkout}
-              </Button>
+              <CartSummary cart={cart}>
+                <Button
+                  variant="primary"
+                  disabled={busy || leaving || !cart.lines.some((line) => line.available)}
+                  onClick={checkout}
+                >
+                  {text.checkout}
+                  <Icon name="arrow" />
+                </Button>
+                <p className={styles.payment}>{messages.home.paymentText}</p>
+              </CartSummary>
             </div>
           </div>
         )}

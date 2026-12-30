@@ -1,0 +1,15 @@
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-1);
+  font-size: var(--text-caption);
+}
+
+.light {
+  color: var(--color-graphite);
+}
+
+.dark {
+  color: var(--color-smoke);
+}

@@ -1,0 +1,33 @@
+.items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--service-min-width), 100%), 1fr));
+  gap: var(--space-5) var(--space-8);
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: var(--space-8) var(--gutter);
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.icon {
+  flex: none;
+  margin-top: calc(var(--space-1) / 2);
+  color: var(--color-deep-gold);
+}
+
+.title {
+  font-family: var(--font-heading);
+  font-size: var(--text-product-name);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-body);
+}
+
+.body {
+  color: var(--color-graphite);
+  font-size: var(--text-nav);
+}

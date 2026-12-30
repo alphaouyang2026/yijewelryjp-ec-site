@@ -1,0 +1,61 @@
+.steps {
+  display: flex;
+  max-width: var(--order-steps-width);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A dot above each step's name, and a line from it to the next step's. */
+.step {
+  position: relative;
+  flex: 1 1 0;
+  padding-top: var(--space-4);
+  color: var(--color-graphite);
+  font-size: var(--text-nav);
+  line-height: var(--line-height-tight);
+}
+
+.step::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: calc((var(--step-dot-current) - var(--step-dot)) / 2);
+  left: 0;
+  width: var(--step-dot);
+  height: var(--step-dot);
+  border-radius: 50%;
+  background: var(--color-deep-gold);
+}
+
+.step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: calc((var(--step-dot-current) - var(--line-width)) / 2);
+  right: 0;
+  left: 0;
+  height: var(--line-width);
+  background: var(--color-hairline);
+}
+
+.done:not(:last-child)::after {
+  background: var(--color-deep-gold);
+}
+
+.current {
+  color: var(--color-deep-gold);
+  font-weight: var(--font-weight-medium);
+}
+
+/* The current step's dot is larger, with a ring around it. */
+.current::before {
+  top: 0;
+  width: var(--step-dot-current);
+  height: var(--step-dot-current);
+  border: calc(var(--step-dot-current) / 4) solid var(--color-mist);
+  outline: var(--line-width) solid var(--color-deep-gold);
+}
+
+.ahead::before {
+  background: var(--color-hairline);
+}

@@ -4,8 +4,8 @@ import type { CategoryRepository } from '../domain/category';
 import { byNewestListing, isListed, type ProductRepository } from '../domain/product';
 import { categoryEntry, productSummary, type CatalogEntry, type ProductSummary } from './catalog-views';
 
-/** How many new arrivals the home page shows. */
-const NEW_ARRIVALS_ON_HOME = 4;
+/** How many new arrivals the home page shows: one large, four small. */
+const NEW_ARRIVALS_ON_HOME = 5;
 
 /** The product the home page picks up: a summary plus its description, materials and variant labels. */
 export type FeaturedProduct = ProductSummary & {

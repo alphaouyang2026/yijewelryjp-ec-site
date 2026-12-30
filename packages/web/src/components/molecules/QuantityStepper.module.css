@@ -2,7 +2,7 @@
 .stepper {
   display: inline-flex;
   align-items: center;
-  border: var(--line-width) solid var(--color-hairline);
+  border: var(--line-width) solid var(--color-smoke);
   background: var(--color-porcelain);
 }
 
@@ -11,5 +11,6 @@
   font-family: var(--font-latin);
   font-size: var(--text-price);
   line-height: var(--line-height-tight);
+  font-variant-numeric: lining-nums;
   text-align: center;
 }

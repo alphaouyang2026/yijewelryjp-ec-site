@@ -54,6 +54,7 @@ test('/products lists every product, newest first, with prices, stock and sort o
   expect(within(items[1]!).getByText('残りわずか')).toBeInTheDocument();
   expect(within(items[2]!).getByText('SOLD OUT')).toBeInTheDocument();
 
+  expect(within(main).getByText('3点')).toBeInTheDocument();
   const sort = within(main).getByRole('navigation', { name: '並び替え' });
   expect(linkTexts(sort)).toEqual(['新着順', '価格の安い順', '価格の高い順']);
   expect(linkHrefs(sort)).toEqual(['/products', '/products?sort=price_asc', '/products?sort=price_desc']);
@@ -81,6 +82,23 @@ test("a category's page asks the API for that category in the URL's sort order, 
     '/categories/rings?sort=price_asc',
     '/categories/rings?sort=price_desc',
   ]);
+});
+
+test('says where the page is and what the category is about; one the owner added goes by its name alone', async () => {
+  server.use(mockApi.productList({ ...allProducts, category: { slug: 'rings', name: 'リング' } }));
+  const { unmount } = renderRoute('/categories/rings');
+
+  const main = await screen.findByRole('main');
+  const breadcrumb = within(main).getByRole('navigation', { name: 'パンくずリスト' });
+  expect(breadcrumb).toHaveTextContent('ホーム/リング');
+  expect(linkHrefs(breadcrumb)).toEqual(['/']);
+  expect(within(main).getByText('指先に、さりげない輝きを。', { exact: false })).toBeInTheDocument();
+  unmount();
+
+  server.use(mockApi.productList({ ...allProducts, category: { slug: 'brooches', name: 'ブローチ' } }));
+  renderRoute('/categories/brooches');
+  expect(await screen.findByRole('heading', { level: 1, name: 'ブローチ' })).toBeInTheDocument();
+  expect(screen.queryByText('指先に、さりげない輝きを。', { exact: false })).not.toBeInTheDocument();
 });
 
 test('a list without products says so', async () => {

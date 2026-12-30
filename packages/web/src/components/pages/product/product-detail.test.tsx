@@ -3,6 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, test } from 'vitest';
 import type { Cart, ProductPage } from '../../../api';
 import { emptyCart, emptyHomeData, mockApi } from '../../../test/api-mocks';
+import { linkHrefs } from '../../../test/queries';
 import { renderRoute } from '../../../test/render';
 import { server } from '../../../test/server';
 
@@ -27,6 +28,7 @@ const crescentRing: ProductPage = {
       { sku: '13', label: '13号', priceYen: 25_000, stockStatus: 'sold_out' },
     ],
   },
+  related: [],
   categories,
 };
 
@@ -36,11 +38,13 @@ const worn = { url: '/images/products/worn.jpg', alt: '指につけた三日月�
 
 const photographedRing: ProductPage = {
   product: { ...crescentRing.product, slug: 'photographed-ring', photos: [front, side, worn] },
+  related: [],
   categories,
 };
 
 const onePhotoRing: ProductPage = {
   product: { ...crescentRing.product, slug: 'one-photo-ring', photos: [front] },
+  related: [],
   categories,
 };
 
@@ -52,6 +56,7 @@ const soldOutEarrings: ProductPage = {
     stockStatus: 'sold_out',
     variants: [{ sku: 'one', label: 'フリー', priceYen: 28_000, stockStatus: 'sold_out' }],
   },
+  related: [],
   categories,
 };
 
@@ -81,29 +86,11 @@ test('shows the product with its details and the price in yen, tax included', as
   expect(within(main).getByRole('link', { name: 'リング' })).toHaveAttribute('href', '/categories/rings');
 });
 
-test('the gallery shows the first photo large, and pressing a thumbnail shows that photo instead', async () => {
-  const user = userEvent.setup();
+test('shows every photo, in the owner’s order', async () => {
   renderRoute('/products/photographed-ring');
 
-  const thumbnails = await screen.findByRole('list', { name: '商品写真' });
-  const large = () => {
-    const shown = within(screen.getByRole('main'))
-      .getAllByRole('img')
-      .filter((img) => !thumbnails.contains(img));
-    expect(shown).toHaveLength(1);
-    return shown[0];
-  };
-  const buttons = within(thumbnails).getAllByRole('button');
-  expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
-  expect(large()).toHaveAttribute('src', front.url);
-  expect(large()).toHaveAccessibleName(front.alt);
-
-  await user.click(within(thumbnails).getByRole('button', { name: worn.alt }));
-
-  expect(large()).toHaveAttribute('src', worn.url);
-  expect(large()).toHaveAccessibleName(worn.alt);
-  expect(within(thumbnails).getByRole('button', { name: worn.alt })).toHaveAttribute('aria-pressed', 'true');
-  expect(within(thumbnails).getByRole('button', { name: front.alt })).toHaveAttribute('aria-pressed', 'false');
+  const photos = within(await screen.findByRole('list', { name: '商品写真' })).getAllByRole('img');
+  expect(photos.map((photo) => photo.getAttribute('src'))).toEqual([front.url, side.url, worn.url]);
 });
 
 test('every photo on the page says what it shows', async () => {
@@ -112,22 +99,51 @@ test('every photo on the page says what it shows', async () => {
   const main = await screen.findByRole('main');
   await within(main).findByRole('list', { name: '商品写真' });
   const images = within(main).getAllByRole('img');
-  expect(images).toHaveLength(4);
+  expect(images).toHaveLength(3);
   for (const image of images) expect(image.getAttribute('alt')).toMatch(/\S/);
 });
 
-test('a product with one photo shows it with no thumbnails; one without photos shows the photo’s place', async () => {
-  const { unmount } = renderRoute('/products/one-photo-ring');
-
-  const main = await screen.findByRole('main');
-  expect(within(main).getByRole('img', { name: front.alt })).toHaveAttribute('src', front.url);
-  expect(within(main).queryByRole('list', { name: '商品写真' })).not.toBeInTheDocument();
-  unmount();
-
+test('a product without photos shows none', async () => {
   renderRoute('/products/crescent-ring');
   const bare = await screen.findByRole('main');
   await within(bare).findByRole('heading', { level: 1, name: '三日月のリング' });
   expect(within(bare).queryByRole('img')).not.toBeInTheDocument();
+});
+
+test('says what shipping costs by the store settings, with a link to the shipping and returns page', async () => {
+  server.use(mockApi.store({ shippingFeeYen: 650, freeShippingThresholdYen: 15_000, contactEmail: null }));
+
+  renderRoute('/products/crescent-ring');
+
+  const main = await screen.findByRole('main');
+  expect(within(main).getByText('¥15,000以上のご購入で、国内送料無料でお届けします。')).toBeInTheDocument();
+  expect(within(main).getByText('国内送料 ¥650。¥15,000以上のご購入で送料無料。')).toBeInTheDocument();
+  expect(within(main).getByRole('link', { name: '配送・返品について' })).toHaveAttribute('href', '/shipping-returns');
+});
+
+test('offers the related products the API names; without any, nothing is offered', async () => {
+  server.use(
+    mockApi.productPages({
+      'crescent-ring': {
+        ...crescentRing,
+        related: [
+          { slug: 'signet-ring', name: 'シグネットリング', photo: null, priceYen: 38_000, priceVaries: true, stockStatus: 'low_stock' },
+          { slug: 'mini-hoops', name: 'ミニフープピアス', photo: null, priceYen: 9_800, priceVaries: false, stockStatus: 'in_stock' },
+        ],
+      },
+      'pearl-earrings': soldOutEarrings,
+    }),
+  );
+  const { unmount } = renderRoute('/products/crescent-ring');
+
+  const related = await screen.findByRole('region', { name: '合わせて見たい' });
+  expect(linkHrefs(related)).toEqual(['/products/signet-ring', '/products/mini-hoops']);
+  expect(within(related).getByText('¥38,000〜')).toBeInTheDocument();
+  unmount();
+
+  renderRoute('/products/pearl-earrings');
+  await screen.findByRole('heading', { level: 1, name: 'パールピアス' });
+  expect(screen.queryByRole('region', { name: '合わせて見たい' })).not.toBeInTheDocument();
 });
 
 test('a sold-out size cannot be chosen; choosing another size shows its price and stock', async () => {

@@ -1,4 +1,4 @@
-/* Stock badges (spec #1): in stock grey outline, low stock deep gold outline, sold out onyx. */
+/* Stock badges: in stock grey outline, low stock deep gold outline, sold out onyx. */
 .badge {
   display: inline-block;
   padding: var(--badge-padding);

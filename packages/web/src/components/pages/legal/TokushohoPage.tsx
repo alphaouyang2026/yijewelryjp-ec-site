@@ -1,7 +1,9 @@
 import { useLoaderData } from 'react-router';
 import { BRAND_NAME } from '../../../brand';
 import { useMessages } from '../../../i18n/useMessages';
+import { paths } from '../../../paths';
 import { SectionHeading } from '../../molecules/SectionHeading';
+import { LegalNav } from '../../organisms/LegalNav';
 import { TokushohoTable } from '../../organisms/TokushohoTable';
 import { StoreLayout } from '../../templates/StoreLayout';
 import { useStoreFrame } from '../store/storeFrame';
@@ -17,7 +19,12 @@ export function TokushohoPage() {
       <title>{`${text.title} | ${BRAND_NAME}`}</title>
       <div className={styles.page}>
         <SectionHeading level={1} label={text.label} title={text.title} />
-        <TokushohoTable items={items} />
+        <div className={styles.columns}>
+          <LegalNav current={paths.tokushoho} />
+          <div className={styles.text}>
+            <TokushohoTable items={items} />
+          </div>
+        </div>
       </div>
     </StoreLayout>
   );

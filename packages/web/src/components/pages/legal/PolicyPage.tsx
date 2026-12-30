@@ -1,7 +1,9 @@
 import { useLoaderData } from 'react-router';
 import { BRAND_NAME } from '../../../brand';
 import { useMessages } from '../../../i18n/useMessages';
+import { paths } from '../../../paths';
 import { SectionHeading } from '../../molecules/SectionHeading';
+import { LegalNav } from '../../organisms/LegalNav';
 import { PolicyText } from '../../organisms/PolicyText';
 import { StoreLayout } from '../../templates/StoreLayout';
 import { useStoreFrame } from '../store/storeFrame';
@@ -17,7 +19,12 @@ export function PolicyPage() {
       <title>{`${text.titles[policy]} | ${BRAND_NAME}`}</title>
       <div className={styles.page}>
         <SectionHeading level={1} label={text.label} title={text.titles[policy]} />
-        <PolicyText policy={policy} page={page} />
+        <div className={styles.columns}>
+          <LegalNav current={paths.policy(policy)} />
+          <div className={styles.text}>
+            <PolicyText policy={policy} page={page} />
+          </div>
+        </div>
       </div>
     </StoreLayout>
   );

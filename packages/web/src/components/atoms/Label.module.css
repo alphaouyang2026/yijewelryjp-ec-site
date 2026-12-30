@@ -1,10 +1,21 @@
-/* English label (spec #1): 14px, 0.34em tracking, all caps. */
+/* English label: Cormorant Garamond italics. */
 .label {
   font-family: var(--font-latin);
-  font-size: var(--text-label);
-  font-weight: var(--font-weight-medium);
+  font-style: italic;
+  line-height: var(--line-height-display);
   letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
+}
+
+.small {
+  font-size: var(--text-label-small);
+}
+
+.medium {
+  font-size: var(--text-label);
+}
+
+.large {
+  font-size: var(--text-label-large);
 }
 
 .dark {

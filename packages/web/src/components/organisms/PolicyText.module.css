@@ -1,6 +1,5 @@
 .pending {
   color: var(--color-graphite);
-  text-align: center;
 }
 
 .translation {
@@ -26,7 +25,7 @@
 }
 
 .text h2 {
-  font-size: var(--text-price);
+  font-size: var(--text-subheading);
 }
 
 .text h3 {

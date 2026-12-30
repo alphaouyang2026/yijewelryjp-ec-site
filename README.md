@@ -41,7 +41,7 @@ packages/api/src/
 - 上下文之间只通过对方的应用层交互；共享内核、`interface` 和 `platform` 不引用任何上下文。
 - 入口负责组装：选择适配器（DynamoDB 仓储、时钟、日志、AdminIdentity），通过 `createApp` 注入应用层。测试用同样的方式注入。
 - 记日志只用注入的 `Logger`，不直接用 `console`；不写入顾客资料（见"告警与日志"）。
-- 开发用的模块（`platform/dynamodb-local.ts`、`identity/infrastructure/dev-admin-identity.ts`、把邮件打印在终端里的 `ordering/infrastructure/console-mailer.ts`、代替照片存储桶的 `local-photo-bucket.ts`）只有 `local.ts` 能导入（测试也可以用 DynamoDB Local），生产代码不会加载。
+- 开发用的模块（`platform/dynamodb-local.ts`、`identity/infrastructure/dev-admin-identity.ts`、把邮件打印在终端里的 `ordering/infrastructure/console-mailer.ts`、代替照片存储桶的 `local-photo-bucket.ts`、示例照片 `local-sample-photos.ts`）只有 `local.ts` 能导入（测试也可以用 DynamoDB Local），生产代码不会加载。
 - 所有后台 API 都挂在 `app.ts` 里的同一个路由组下，由店主会话守卫（`identity/interface/owner-only.ts`）统一检查，见"后台登录"。
 
 ### 前端：Atomic Design（[ADR 0003](docs/adr/0003-frontend-atomic-design.md)）
@@ -106,9 +106,9 @@ npm run dev
 
 浏览器打开 http://localhost:5173/ （日语）、http://localhost:5173/zh/ 或 http://localhost:5173/en/ 。后台在 http://localhost:5173/admin （本地登录见"后台登录"）。按 Ctrl+C 停止全部进程（包括 DynamoDB Local 容器）。
 
-后台上传的商品照片在本地不进 S3：API 的本地服务器代替照片存储桶（`src/local-photo-bucket.ts`），像 S3 一样检查预签名 POST 的签名、有效期和各项条件，照片保存在内存里，在 `/images/*` 下提供；Vite 把 `/local-s3` 和 `/images` 也转给 API。和 DynamoDB Local 一样，API 重启后照片就没有了。
+后台上传的商品照片在本地不进 S3：API 的本地服务器代替照片存储桶（`src/local-photo-bucket.ts`），像 S3 一样检查预签名 POST 的签名、有效期和各项条件，照片保存在内存里，在 `/images/*` 下提供；Vite 把 `/local-s3` 和 `/images` 也转给 API。和 DynamoDB Local 一样，API 重启后照片就没有了；示例商品的照片（`packages/api/scripts/sample-photos`）是文件，重启后还在。
 
-需要示例商品时，在 `npm run dev` 运行期间另开一个终端执行 `npm run db:seed`：写入 4 个类别和 8 件示例商品（含主推、多尺寸不同价格、库存紧张、售罄、草稿、归档）。DynamoDB Local 的数据只保存在内存里，容器停止后要重新执行。
+需要示例商品时，在 `npm run dev` 运行期间另开一个终端执行 `npm run db:seed`：写入 4 个类别、8 件示例商品（含照片、主推、多尺寸不同价格、库存紧张、售罄、草稿、归档）和 3 个示例订单（已付款、已发货、已取消），内容和[前台页面设计](docs/designs/storefront-redesign/index.html)的画面一致，并打印订单页的地址。同名的类别和商品会被覆盖。DynamoDB Local 的数据只保存在内存里，容器停止后要重新执行。
 
 ## 运行测试
 

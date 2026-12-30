@@ -1,39 +1,26 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin: 0;
-  padding: var(--space-3) 0;
-  border-top: var(--line-width) solid;
-  border-bottom: var(--line-width) solid;
+  border-bottom: var(--line-width) solid var(--color-hairline);
   font-size: var(--text-nav);
-  letter-spacing: var(--tracking-body);
+  line-height: 1.8;
+  letter-spacing: var(--tracking-display);
 }
 
 .row {
   display: grid;
   grid-template-columns: minmax(var(--space-9), auto) minmax(0, 1fr);
-  column-gap: var(--space-5);
+  column-gap: var(--space-3);
   align-items: baseline;
+  padding: calc(var(--space-1) * 1.5) 0;
+  border-top: var(--line-width) solid var(--color-hairline);
 }
 
 .value {
   margin: 0;
 }
 
-.light {
-  border-color: var(--color-hairline);
-}
-
-.light .term {
+.term {
   color: var(--color-graphite);
-}
-
-.dark {
-  border-color: var(--color-bronze-line);
-  color: var(--color-porcelain);
-}
-
-.dark .term {
-  color: var(--color-smoke);
 }

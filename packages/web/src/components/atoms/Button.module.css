@@ -1,22 +1,24 @@
-/* Buttons (spec #1): 52px tall, square, 1px border. These are the light-ground ones. */
+/* Buttons: 54px tall, square, 1px border. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--space-2);
   min-height: var(--button-height);
   padding: 0 var(--space-5);
   border: var(--line-width) solid var(--color-onyx);
   border-radius: 0;
   font-family: var(--font-body);
   font-size: var(--text-nav);
-  letter-spacing: var(--tracking-nav);
+  letter-spacing: var(--tracking-button);
   cursor: pointer;
 }
 
 .primary {
   composes: button;
   background: var(--color-onyx);
-  color: var(--color-porcelain);
+  color: var(--color-brand-gold);
+  font-weight: var(--font-weight-medium);
 }
 
 .secondary {

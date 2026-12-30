@@ -19,9 +19,13 @@ type PolicyCondition = Record<string, string> | [string, string | number, string
  * The routes S3 would answer for the photo bucket: POST /local-s3/:bucket
  * (an upload, checked as S3 checks it: the policy's signature, its
  * expiration and each of its conditions) and GET /images/* (a photo).
+ * `samples` (JPEG files by key) are in the bucket from the start.
  */
-export function localPhotoBucket() {
-  const photos = new Map<string, StoredPhoto>();
+export function localPhotoBucket(samples: ReadonlyMap<string, ArrayBuffer> = new Map()) {
+  const photos = new Map<string, StoredPhoto>(
+    // Not cached for long, unlike uploads: a sample's file may change under the same key.
+    [...samples].map(([key, body]) => [key, { body, contentType: 'image/jpeg', cacheControl: 'no-cache' }]),
+  );
 
   return new Hono()
     .post('/local-s3/:bucket', async (c) => {

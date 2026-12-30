@@ -10,13 +10,12 @@ export function Photo({
   src,
   alt,
   shape,
-  ground = 'light',
   eager = false,
 }: {
   src: string;
   alt: string;
-  shape: 'product';
-  ground?: 'light' | 'dark';
+  /** `product` as in lists, `square` as on the product's own page, `fill` for its whole box. */
+  shape: 'product' | 'square' | 'fill';
   eager?: boolean;
 }) {
   return (
@@ -25,7 +24,7 @@ export function Photo({
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
-      className={[styles.photo, styles[shape], styles[ground]].join(' ')}
+      className={[styles.photo, styles[shape]].join(' ')}
     />
   );
 }

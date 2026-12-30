@@ -20,7 +20,7 @@
   border: var(--line-width) solid var(--color-onyx);
   font-family: var(--font-body);
   font-size: var(--text-nav);
-  letter-spacing: var(--tracking-nav);
+  letter-spacing: var(--tracking-button);
   cursor: pointer;
 }
 

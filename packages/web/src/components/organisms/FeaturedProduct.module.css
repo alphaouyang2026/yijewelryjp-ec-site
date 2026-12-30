@@ -1,41 +1,44 @@
-/* Pick up band (home mock): onyx ground, 4:5 photo beside the copy; stacks on phones. */
+/* Pick up band: the photo fills one half, the copy on mist the other; stacked on phones. */
 .band {
-  background: var(--color-onyx);
-}
-
-.inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-9);
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: var(--section-spacing) var(--gutter);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--split-column-width), 100%), 1fr));
+  background: var(--color-mist);
 }
 
 .photo {
-  flex: 1 1 var(--featured-column-width);
-  max-width: var(--featured-photo-max-width);
+  position: relative;
+  min-height: var(--split-picture-min-height);
+  aspect-ratio: 1 / 1;
+}
+
+.photo > * {
+  position: absolute;
+  inset: 0;
 }
 
 .copy {
   display: flex;
-  flex: 1 1 var(--featured-column-width);
   flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   gap: var(--space-3);
   min-width: 0;
+  padding: var(--space-7) clamp(var(--gutter), 7vw, var(--space-15));
+}
+
+.copy > dl {
+  align-self: stretch;
 }
 
 .name {
-  color: var(--color-porcelain);
   font-family: var(--font-heading);
-  font-size: var(--text-section-title);
+  font-size: var(--text-feature-title);
   font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
-  letter-spacing: var(--tracking-heading);
+  line-height: var(--line-height-display);
+  letter-spacing: var(--tracking-display);
 }
 
 .description {
-  max-width: 30em;
-  color: var(--color-smoke);
+  color: var(--color-graphite);
+  white-space: pre-line;
 }
