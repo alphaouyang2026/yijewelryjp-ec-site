@@ -101,6 +101,57 @@ test('the owner adds and orders the categories: the shop’s navigation follows'
   ).toHaveText(['ブローチ', 'リング']);
 });
 
+test('the owner deletes a category once no product is in it: the shop no longer has it', async ({ shop, owner, customer }) => {
+  await shop.seed.categories([
+    { slug: 'rings', name: { ja: 'リング' }, position: 1 },
+    { slug: 'brooches', name: { ja: 'ブローチ' }, position: 2 },
+  ]);
+  await shop.seed.products([{ slug: 'pin', name: { ja: '星のブローチ' }, status: 'draft', categorySlug: 'brooches' }]);
+  const { page } = owner;
+  const deleteBrooches = async () => {
+    await owner.openSection('カテゴリー');
+    await page.getByRole('button', { name: 'ブローチ を削除…' }).click();
+    await page.getByRole('button', { name: '削除する' }).click();
+  };
+
+  await test.step('is refused while a draft is in it', async () => {
+    await deleteBrooches();
+    await expect(page.getByRole('alert')).toContainText('このカテゴリーには商品があるため、削除できません');
+  });
+
+  await test.step('goes through once the product has no category', async () => {
+    await page.goto('/admin/products/pin/edit');
+    await page.getByLabel('カテゴリー').selectOption('なし');
+    await page.getByRole('button', { name: '保存する' }).click();
+    await owner.expectDone('保存しました。');
+    await deleteBrooches();
+    await owner.expectDone('カテゴリーを削除しました。');
+  });
+
+  await customer.page.goto('/');
+  await expect(
+    customer.page.getByRole('navigation', { name: 'カテゴリー', exact: true }).getByRole('link', { name: /リング|ブローチ/ }),
+  ).toHaveText(['リング']);
+  await customer.page.goto('/categories/brooches');
+  await expect(customer.page.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible();
+});
+
+test('asking to delete a category does not make the admin wider than a phone', { tag: '@mobile' }, async ({ shop, owner }) => {
+  await shop.seed.categories([{ slug: 'rings', name: { ja: 'リング', zh: '戒指', en: 'Rings' }, position: 1 }]);
+  const { page } = owner;
+  for (const { path, start, confirm } of [
+    { path: '/admin/categories', start: 'リング を削除…', confirm: '削除する' },
+    { path: '/zh/admin/categories', start: '删除 戒指…', confirm: '删除' },
+    { path: '/en/admin/categories', start: 'Delete Rings…', confirm: 'Delete' },
+  ]) {
+    await page.goto(path);
+    await page.getByRole('button', { name: start }).click();
+    await expect(page.getByRole('button', { name: confirm, exact: true })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${path} scrolls sideways`).toBeLessThanOrEqual(0);
+  }
+});
+
 test('the owner sets the shipping fee and the legal notice: the shop and the checkout follow', async ({ shop, owner, customer }) => {
   await shop.seed.products([{ slug: 'ring', name: { ja: '月のリング' }, variants: [{ priceYen: 9_000 }] }]);
   await owner.openSection('ショップ設定');

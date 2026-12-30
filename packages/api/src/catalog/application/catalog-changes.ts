@@ -31,6 +31,8 @@ type Refusals = {
   stale: object;
   /** The product's status does not allow the status change. */
   invalid_status_transition: object;
+  /** The category still has products, so it cannot be deleted. */
+  category_in_use: object;
 };
 
 export type Refusal = keyof Refusals;

@@ -9,7 +9,7 @@ import {
   translation,
   version,
 } from '../../interface/form-fields';
-import { jsonBody, type GenericFieldErrorCode } from '../../interface/json-body';
+import { invalidInput, jsonBody, type GenericFieldErrorCode } from '../../interface/json-body';
 import {
   CATALOG_RULES,
   MAX_PRICE_YEN,
@@ -86,6 +86,19 @@ export const slug = requiredText(SLUG_MAX).regex(SLUG_PATTERN, failsWith('invali
 export const slugParam = zValidator('param', z.object({ slug }), (result, c) => {
   if (!result.success) return c.json({ error: 'not_found' } as const, 404);
 });
+
+/**
+ * The `?version=` of a request without a body: the version the owner saw, in
+ * digits. Anything else, or none, gets 400 as an invalid `version` field.
+ */
+export const versionQuery = zValidator(
+  'query',
+  // Not z.coerce.number(), which reads an empty string as 0.
+  z.object({ version: z.string().regex(/^\d+$/).transform(Number) }),
+  (result, c) => {
+    if (!result.success) return c.json(invalidInput([{ path: 'version', code: 'invalid' as const }]), 400);
+  },
+);
 
 const variant = z.object(
   {

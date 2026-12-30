@@ -1,4 +1,3 @@
-import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { queryPartition, withoutUndefined, type Database } from '../../platform/dynamodb';
 import { addWrite } from '../../platform/dynamodb-unit-of-work';
@@ -64,20 +63,15 @@ export function dynamoDbProductRepository(db: Database): ProductRepository {
       return Item ? toProduct(Item as ProductItem) : undefined;
     },
 
-    async add(product) {
-      try {
-        await documents.send(
-          new PutCommand({
-            TableName: db.tableName,
-            Item: toItem(product),
-            ConditionExpression: 'attribute_not_exists(pk)',
-          }),
-        );
-        return 'added';
-      } catch (error) {
-        if (error instanceof ConditionalCheckFailedException) return 'slug_taken';
-        throw error;
-      }
+    async inCategory(slug) {
+      const items = await queryPartition<ProductItem>(db, PARTITION, { consistent: true });
+      return items.filter((item) => item.categorySlug === slug).map(toProduct);
+    },
+
+    addIn(unit, product) {
+      addWrite(unit, {
+        Put: { TableName: db.tableName, Item: toItem(product), ConditionExpression: 'attribute_not_exists(pk)' },
+      });
     },
 
     async update(product) {

@@ -84,7 +84,7 @@ classDiagram
 - **规格**按 SKU 识别。SKU 在整个商品目录内唯一，含税价格最高 99,999,999 日元。可售数 = max(0, 在库数 − 锁定数)，不保存，每次计算。可售数 ≤ 2 时库存状态为 `low_stock`，0 时为 `sold_out`。
 - **照片**只保存 S3 的 key 和多语言的替代文字；key 是随机 UUID，永远不指向别的内容。第一张是主照片。
 - **类别**按 slug 识别，按店主排列的顺序显示。顺序保存在 DynamoDB item 的 `position` 上，领域对象里没有这个字段，仓储按它排好序后返回。
-- 商品和类别都不删除：商品不再出售时归档，类别没有删除操作。
+- 商品不删除：不再出售时归档。没有商品（任何状态）的类别可以删除。
 
 ### 订单与购物车
 
@@ -347,6 +347,7 @@ classDiagram
         +name: LocalizedText
         +position: number
         +version: number 旧 item 没有
+        +productJoins: number 可选
     }
     class OrderItem {
         <<item>>
@@ -419,6 +420,7 @@ classDiagram
 
 **旧 item 缺少的字段**：
 - `version`：商品和类别的旧 item 没有，读作 0；
+- `productJoins`：类别 item 没有时读作 0；
 - `photos`：读作空列表；
 - `sentEmails`：读作空列表；
 - `refundedYen`：读作 0；
@@ -428,9 +430,12 @@ classDiagram
 
 | 操作 | DynamoDB 调用 | 条件 |
 | --- | --- | --- |
-| 新建商品、类别 | PutItem | `attribute_not_exists(pk)`，slug 不能重复 |
-| 修改商品 | PutItem 整条 item | 版本号等于读到的值，或 item 没有版本号 |
+| 新建类别 | PutItem | `attribute_not_exists(pk)`，slug 不能重复 |
+| 新建商品 | 一个事务：Put 商品 + 有类别时给类别 `ADD productJoins` | slug 不能重复；类别存在 |
+| 修改商品（类别不变或改为无类别） | PutItem 整条 item | 版本号等于读到的值，或 item 没有版本号 |
 | 修改类别名称 | UpdateItem `name` | 同上 |
+| 把商品放进另一个类别 | 一个事务：Put 商品 + 给类别 `ADD productJoins` | 商品版本号；类别存在 |
+| 删除类别 | 强一致读 `PRODUCT` 分区确认没有商品，再 DeleteItem（在事务里） | 类别版本号；`productJoins` 没有变 |
 | 调整类别顺序 | 一个事务，每个类别 UpdateItem `position` | 每个类别的版本号 |
 | 保存店铺设置、政策页面 | PutItem 整条 item | 第一次保存：`attribute_not_exists(pk)`；之后：版本号等于读到的值 |
 | 开始结账 | 一个事务：Put 新订单 + Put 每个商品（锁定库存） | 订单号不存在；商品版本号 |
@@ -503,5 +508,5 @@ stateDiagram-v2
 - **跨聚合的引用都是字符串，没有外键：** `Product.categorySlug`、`OrderLine` 的 `productSlug` + `sku`、`Cart` 的行都是这样。
 - **SKU 唯一只在应用层检查：** 保存商品时读整个 `PRODUCT` 分区来检查 SKU 是否重复，检查和写入不在同一个事务里，表里也没有保证唯一的 item。
 - **列表都读整个分区：** 商品目录按不到 500 个商品的规模设计（ADR 0005）；订单列表还没有分页（ADR 0010）。
-- **类别是否存在也只在应用层检查：** 保存商品时核对 `categorySlug`，类别本身从不删除，所以引用不会失效。
+- **类别引用靠应用层和条件写入保证：** 保存商品时核对 `categorySlug`；把商品放进类别时在同一事务里更新类别的 `productJoins`，删除类别时以它为条件（ADR 0005）。
 - **订单从不删除：** 表没有 TTL，已过期的订单一直留在表里。

@@ -9,8 +9,10 @@ import styles from './CategoryItem.module.css';
 
 /**
  * One category in the admin's ordered list: its name and slug, buttons to
- * move it up or down (none past either end), and its names per locale to
- * rename it. `errors` are the API's errors for its rename, per locale.
+ * move it up or down (none past either end), its names per locale to rename
+ * it, and a button to delete it, which asks once more before it calls
+ * `onDelete`, as a deletion cannot be undone. `errors` are the API's errors
+ * for its rename, per locale.
  */
 export function CategoryItem({
   category,
@@ -20,6 +22,7 @@ export function CategoryItem({
   errors,
   onMove,
   onRename,
+  onDelete,
 }: {
   category: AdminCategory;
   first: boolean;
@@ -28,10 +31,12 @@ export function CategoryItem({
   errors: Partial<Record<Locale, string>>;
   onMove: (direction: -1 | 1) => void;
   onRename: (name: LocalizedValues) => void;
+  onDelete: () => void;
 }) {
   const text = useMessages().admin.categories;
   const stored = textValues(category.name);
   const [name, setName] = useState(stored);
+  const [confirming, setConfirming] = useState(false);
   // When the stored names change (renamed here or elsewhere), the fields start
   // afresh from them; a new version that only moved the category keeps what
   // the owner is typing.
@@ -44,6 +49,11 @@ export function CategoryItem({
   function rename(event: FormEvent) {
     event.preventDefault();
     onRename(name);
+  }
+
+  function remove() {
+    setConfirming(false);
+    onDelete();
   }
 
   return (
@@ -72,6 +82,23 @@ export function CategoryItem({
           {text.save}
         </Button>
       </form>
+      {confirming ? (
+        <div className={styles.delete}>
+          <p className={styles.confirm}>{text.confirmDelete}</p>
+          <div className={styles.actions}>
+            <Button variant="primary" disabled={busy} onClick={remove}>
+              {text.delete}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>
+              {text.keep}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="secondary" disabled={busy} onClick={() => setConfirming(true)} className={styles.startDelete}>
+          {text.startDelete(category.displayName)}
+        </Button>
+      )}
     </div>
   );
 }

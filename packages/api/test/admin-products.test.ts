@@ -699,3 +699,45 @@ describe('a product stored before products had versions', () => {
     expect(await res.json()).toMatchObject({ status: 'listed', version: 1 });
   });
 });
+
+describe('a product another owner changes just before it is saved', () => {
+  test('a new product whose slug was just taken is refused as taken', async () => {
+    const owner = await api.owner();
+    const other = await api.owner();
+    api.failNextCommits(async () => {
+      await create(other, 'contested-ring');
+    });
+
+    const res = await owner.client.api.admin.products.$post(
+      { json: newProduct('contested-ring') },
+      { headers: owner.headers },
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      fields: expect.arrayContaining([{ path: 'slug', code: 'slug_taken' }]),
+    });
+  });
+
+  test('moving a product to another category is refused as outdated', async () => {
+    const owner = await api.owner();
+    const other = await api.owner();
+    await create(owner, 'moved-meanwhile-ring');
+    const { slug, ...content } = newProduct('moved-meanwhile-ring');
+    const edit = (by: Owner, categorySlug: string | null) =>
+      by.client.api.admin.products[':slug'].$put(
+        { param: { slug }, json: { ...content, categorySlug, version: 1 } },
+        { headers: by.headers },
+      );
+    api.failNextCommits(async () => {
+      await edit(other, null);
+    });
+
+    const res = await edit(owner, 'necklace');
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'stale_version' });
+    const read = await owner.client.api.admin.products[':slug'].$get({ param: { slug } });
+    expect(await read.json()).toMatchObject({ categorySlug: null, version: 2 });
+  });
+});

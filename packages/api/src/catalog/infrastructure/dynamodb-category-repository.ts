@@ -1,6 +1,7 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { queryPartition, withoutUndefined, type Database } from '../../platform/dynamodb';
+import { addWrite } from '../../platform/dynamodb-unit-of-work';
 import type { LocalizedText } from '../../shared-kernel/localized-text';
 import type { Category, CategoryRepository } from '../domain/category';
 import { isStaleWrite, onVersion, storedVersion } from './versioned-writes';
@@ -20,6 +21,11 @@ export type CategoryItem = {
    * the version it read. Absent from items written before items had versions.
    */
   version?: number;
+  /**
+   * One more each time a product is put into the category, without a new
+   * version. Absent until the first.
+   */
+  productJoins?: number;
 };
 
 const PARTITION = 'CATEGORY';
@@ -115,9 +121,33 @@ export function dynamoDbCategoryRepository(db: Database): CategoryRepository {
         throw error;
       }
     },
+
+    addProductIn(unit, slug) {
+      addWrite(unit, {
+        Update: {
+          TableName: db.tableName,
+          Key: { pk: PARTITION, sk: slug },
+          UpdateExpression: 'ADD productJoins :one',
+          ConditionExpression: 'attribute_exists(pk)',
+          ExpressionAttributeValues: { ':one': 1 },
+        },
+      });
+    },
+
+    removeIn(unit, category) {
+      const written = onVersion(category.version);
+      addWrite(unit, {
+        Delete: {
+          TableName: db.tableName,
+          Key: { pk: PARTITION, sk: category.slug },
+          ConditionExpression: `${written.ConditionExpression} AND (attribute_not_exists(productJoins) OR productJoins = :joins)`,
+          ExpressionAttributeValues: { ...written.ExpressionAttributeValues, ':joins': category.productJoins },
+        },
+      });
+    },
   };
 }
 
 function toCategory(item: CategoryItem): Category {
-  return { slug: item.sk, name: item.name, version: storedVersion(item) };
+  return { slug: item.sk, name: item.name, version: storedVersion(item), productJoins: item.productJoins ?? 0 };
 }

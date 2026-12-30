@@ -81,8 +81,13 @@ export interface ProductRepository {
   /** Every product, in any status and order. The catalog is small (well under 500 products). */
   all(): Promise<Product[]>;
   bySlug(slug: string): Promise<Product | undefined>;
-  /** Stores a new product; 'slug_taken' (and nothing stored) if a product already has its slug. */
-  add(product: Product): Promise<'added' | 'slug_taken'>;
+  /**
+   * Every product in the category `slug`, in any status, including each one
+   * stored there before this was called.
+   */
+  inCategory(slug: string): Promise<Product[]>;
+  /** Adds to `unit` the write of a new product; the unit's commit is a conflict if a product already has its slug. */
+  addIn(unit: UnitOfWork, product: Product): void;
   /**
    * Stores `product`, changed from the stored version `product.version`, as
    * the next version, and returns it as stored. 'stale' (and nothing stored)

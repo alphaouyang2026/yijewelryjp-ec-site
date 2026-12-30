@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 import { Hono } from 'hono';
 import { hc } from 'hono/client';
@@ -118,11 +119,31 @@ function faultyUnitsOfWork(start: StartUnitOfWork, faults: CommitFault[]): Start
   };
 }
 
+/** The commands that write to the table, as the client's middleware names them. */
+const WRITE_COMMANDS = ['PutItemCommand', 'UpdateItemCommand', 'DeleteItemCommand', 'TransactWriteItemsCommand'];
+
+/**
+ * Makes the client's next writes throw the errors in `errors`, in turn, in
+ * place of reaching the database: for errors DynamoDB Local cannot be made to
+ * give, such as a conflict with another transaction.
+ */
+function failWrites(client: DynamoDBClient, errors: Error[]) {
+  client.middlewareStack.add(
+    (next, context) => async (args) => {
+      const error = WRITE_COMMANDS.includes(context.commandName ?? '') ? errors.shift() : undefined;
+      if (error) throw error;
+      return next(args);
+    },
+    { step: 'initialize' },
+  );
+}
+
 /**
  * Builds the API the way its entry points do, with test adapters, for the
  * enclosing test file (or describe block): the DynamoDB adapters on a fresh
  * DynamoDB Local table, created before its tests and deleted after (its
- * units of work failing when a test asks: `failNextCommits`), and a
+ * units of work failing when a test asks: `failNextCommits`, and its writes:
+ * `failNextWrites`), and a
  * clock the tests control, an in-memory identity provider owners sign in
  * with, S3 upload forms for a test bucket, shipping rates of
  * TEST_SHIPPING_RATES until a test saves the store settings (support/store-settings.ts),
@@ -140,6 +161,8 @@ export function useTestApi({ withTable = true, indexed = true }: { withTable?: b
   const logger = createInMemoryLogger();
   const adapters = dynamoDbAdapters(db);
   const commitFaults: CommitFault[] = [];
+  const writeErrors: Error[] = [];
+  failWrites(db.client, writeErrors);
   const deps: AppDeps = {
     ...adapters,
     startUnitOfWork: faultyUnitsOfWork(adapters.startUnitOfWork, commitFaults),
@@ -176,6 +199,7 @@ export function useTestApi({ withTable = true, indexed = true }: { withTable?: b
     mailer.outbox.length = 0;
     logger.lines.length = 0;
     commitFaults.length = 0;
+    writeErrors.length = 0;
   });
 
   return {
@@ -192,6 +216,10 @@ export function useTestApi({ withTable = true, indexed = true }: { withTable?: b
     /** What happens to the next units of work the API commits, in turn; any after them commit as usual. */
     failNextCommits(...faults: CommitFault[]) {
       commitFaults.push(...faults);
+    },
+    /** The errors the next writes to the table throw, in turn; any after them reach the database. */
+    failNextWrites(...errors: Error[]) {
+      writeErrors.push(...errors);
     },
     /** A new client with its own cookie jar, like a fresh browser. */
     client,

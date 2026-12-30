@@ -157,7 +157,7 @@ npm run test:e2e -- --ui                     # 测试界面：选择测试运行
 | `storefront.spec.ts` | 类别、排序、草稿不可见、语言切换、购物车保留和改价提示、手机上不横向滚动 |
 | `search-and-sharing.spec.ts` | 每个页面的 HTML 标题和 React 的一致；换页后标题更新、canonical 移除；草稿返回 404 |
 | `admin-orders.spec.ts` | 发货、取消并全额退款、退款处理中、被拒绝和事后失败、邮件发送失败后补发 |
-| `admin-shop.spec.ts` | 新增商品（含照片）并上架、下架、两人同时编辑、类别排序、运费和特商法、政策页面、登出、锁定数 |
+| `admin-shop.spec.ts` | 新增商品（含照片）并上架、下架、两人同时编辑、类别排序、类别删除、运费和特商法、政策页面、登出、锁定数 |
 
 - `customer`、`otherCustomer`、`owner` 是各用一个浏览器的人；`shop.stripe` 扮演 Stripe，`shop.mail(收件人)` 是发出的邮件，`shop.seed` 直接写入商品和类别。
 - 页面抛出错误、请求了外部网站，或 API 记了 error 日志时，测试也会失败。测试故意引起的错误用 `test.use({ expectedErrors: [事件名] })` 声明。
@@ -278,12 +278,14 @@ Stripe 用 webhook 通知付款结果，API 校验签名后处理；顾客付款
 | `POST /api/admin/products/:slug/{list,unlist,archive,restore}` | 上架、下架、归档、恢复为草稿。没有删除 |
 | `GET` / `POST /api/admin/categories` | 全部类别（按店主的顺序） / 创建类别（排在最后） |
 | `PUT /api/admin/categories/:slug` | 类别改名 |
+| `DELETE /api/admin/categories/:slug?version=…` | 删除没有商品的类别，返回 `{ slug }` |
 | `PUT /api/admin/category-order?locale=…` | 按给出的顺序排列全部类别（一次最多 100 个，即一个 DynamoDB 事务的上限） |
 | `POST /api/admin/photo-uploads` | 为一张照片签发 S3 预签名 POST（见下面的"商品照片"） |
 
 - 输入由接口层的 Zod 校验：多语言文本日语必填（中文、英语留空即未填，显示时回退到日语）；价格和在库数是 0 以上的整数，价格最高 99,999,999 日元（Stripe 一次日元付款的上限）；slug 是用单个连字符连接的小写英文字母和数字，创建后不能修改；SKU 在整个目录内唯一；有锁定数的规格不能删除，在库数不能少于锁定数；每个商品至少一个规格。不合格时返回 400 `{ error: 'invalid_input', fields: [{ path: 'variants.0.priceYen', code: 'non_negative_integer' }, …] }`，前端按 `path` 把 `code` 对应的文字显示在字段旁边。
-- 路径里的 `:slug` 不符合 slug 格式（或超过 80 个字符）时和不存在的商品、类别一样返回 404。排序中出现不存在的类别是 400（`unknown_category`，类别没有删除，所以这不是“内容过时”）。
+- 路径里的 `:slug` 不符合 slug 格式（或超过 80 个字符）时和不存在的商品、类别一样返回 404。排序中出现不存在的类别是 409 `stale_version`：它可能刚被删除。
 - 每次修改都带上店主看到的 `version`。别人已经改过（或排序漏掉了别人新加的类别）时返回 409 `stale_version`，什么都不改，后台提示加载最新内容（见 [ADR 0005](docs/adr/0005-catalog-data-layout.md)）。任何状态都可以归档：归档已归档的商品返回 200，什么都不改（版本号不变）。当前状态不允许的上架、下架等返回 409 `invalid_status_transition`；后台只显示 API 给出的 `statusChanges`。
+- 类别里还有商品时（草稿和归档也算），删除返回 409 `category_in_use`，什么都不改；先把这些商品改为其他类别或无类别。`version` 缺少或不是 0 以上的整数时返回 400。删除后因为缓存，前台可能要一两分钟才更新。
 
 ### 后台的订单、发货与取消
 

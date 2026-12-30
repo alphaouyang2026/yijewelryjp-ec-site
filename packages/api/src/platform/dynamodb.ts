@@ -14,14 +14,15 @@ export async function checkTable({ client, tableName }: Database) {
 
 /**
  * The items in partition `pk`, in sort key order (descending if asked), and at
- * most `limit` of them if given. Follows DynamoDB's pagination, so a partition
+ * most `limit` of them if given. A `consistent` read sees every write that
+ * succeeded before it. Follows DynamoDB's pagination, so a partition
  * larger than one response still comes back whole. `Item` is the caller's item
  * layout, which DynamoDB does not check.
  */
 export async function queryPartition<Item>(
   { client, tableName }: Database,
   pk: string,
-  { descending = false, limit }: { descending?: boolean; limit?: number } = {},
+  { descending = false, limit, consistent = false }: { descending?: boolean; limit?: number; consistent?: boolean } = {},
 ): Promise<Item[]> {
   const items: Item[] = [];
   const pages = paginateQuery(
@@ -31,6 +32,7 @@ export async function queryPartition<Item>(
       KeyConditionExpression: 'pk = :pk',
       ExpressionAttributeValues: { ':pk': pk },
       ScanIndexForward: !descending,
+      ConsistentRead: consistent,
     },
   );
   for await (const page of pages) {
