@@ -15,6 +15,7 @@ import { orderPageUrls } from './ordering/infrastructure/order-page-urls';
 import { devPayments } from './ordering/infrastructure/dev-payments';
 import { stripePayments } from './ordering/infrastructure/stripe-payments';
 import { LOCAL_PHOTO_BUCKET, LOCAL_PHOTO_CREDENTIALS, localPhotoBucket } from './local-photo-bucket';
+import { samplePhotos } from './local-sample-photos';
 import { consoleLogger } from './platform/console-logger';
 import type { Database } from './platform/dynamodb';
 import { createTable, localDynamoClient, waitForDynamoDbLocal } from './platform/dynamodb-local';
@@ -47,7 +48,7 @@ const photoClient = new S3Client({
 
 const logger = consoleLogger();
 
-const app = new Hono().use(requestLogger()).route('/', localPhotoBucket()).route(
+const app = new Hono().use(requestLogger()).route('/', localPhotoBucket(samplePhotos())).route(
   '/',
   createApp({
     ...dynamoDbAdapters(db),

@@ -34,9 +34,10 @@ const COMPOSITION_ROOT = forbid(
 );
 // DynamoDB Local, the dev identity (signs anyone in as an owner, without
 // Cognito), the dev payments (no payment service), the console mailer (prints
-// the customer's details) and the photo bucket's stand-in exist for local development, and DynamoDB Local for tests too.
+// the customer's details), the photo bucket's stand-in and the sample photos exist for
+// local development, and DynamoDB Local for tests too.
 const LOCAL_ONLY = forbid(
-  '(^|/)(dynamodb-local|dev-admin-identity|dev-payments|console-mailer|local-photo-bucket)$',
+  '(^|/)(dynamodb-local|dev-admin-identity|dev-payments|console-mailer|local-photo-bucket|local-sample-photos)$',
   'For local development (and tests) only: only src/local.ts loads it, production code never does.',
 );
 const HTTP_OUTSIDE_INTERFACE = forbid(
